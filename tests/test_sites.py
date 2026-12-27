@@ -105,6 +105,12 @@ class WebsiteChecks(unittest.TestCase):
             self.check("/private", command="inspect")
         self.assertNotIn("Private input value", str(output.call_args_list))
 
+    def test_focus_keeps_matching_controls_only(self):
+        with patch("builtins.print") as output:
+            self.check("/", command="inspect", focus="help")
+        self.assertIn("link:Help", str(output.call_args_list))
+        self.assertNotIn("heading:Welcome", str(output.call_args_list))
+
     def test_missing_page_has_proof(self):
         result = self.check("/missing")
         self.assertEqual(result.status, "FAIL")

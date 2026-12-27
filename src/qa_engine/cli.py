@@ -124,16 +124,32 @@ def run_case(args):
     journey["gaps"] = plan["gaps"]
     result = run_reviewed(root, journey, builds, args.chromium, args.keep_evidence, args.watch)
     print(root / "issues.docx")
+    if args.brief:
+        print(json.dumps(review_summary(result, compact=True), separators=(",", ":")))
     if any(row["classification"] in ("UNRESOLVED", "NOT_COMPARABLE") for row in result):
         return 1
     return 3 if any("FAIL" in (row["base_status"], row["head_status"]) for row in result) else 0
 
 
-def review_input(folder):
-    findings = read(folder / "comparison.json")
+def review_summary(findings, *, compact=False):
     safe = [{k: row[k] for k in ("step_id", "base_status", "head_status", "classification",
                                   "differences", "review_required")} for row in findings]
-    write(folder / "review-input.json", {"findings": safe, "review": "PENDING"})
+    if not compact:
+        return {"findings": safe, "review": "PENDING"}
+    selected = [row for row in safe if row["review_required"]
+                or row["base_status"] != "PASS" or row["head_status"] != "PASS"
+                or row["classification"] != "EQUIVALENT"]
+    return {"total_steps": len(safe), "equivalent_passes": len(safe) - len(selected),
+            "findings": selected, "review": "PENDING"}
+
+
+def review_input(folder, *, compact=False):
+    data = review_summary(read(folder / "comparison.json"), compact=compact)
+    if compact:
+        write(folder / "review-brief.json", data)
+        print(json.dumps(data, separators=(",", ":")))
+    else:
+        write(folder / "review-input.json", data)
 
 
 def main():
@@ -150,6 +166,8 @@ def main():
         site.add_argument("--width", type=int, default=1280)
         site.add_argument("--watch", action="store_true")
         site.add_argument("--chromium")
+        if name == "inspect":
+            site.add_argument("--focus", help="Return only controls matching this text or role")
         if name == "check":
             site.add_argument("--expect", required=True)
             site.add_argument("--against", help="Optional previous page URL")
@@ -168,6 +186,7 @@ def main():
             command.add_argument("--keep-evidence", action="store_true", help="Keep detailed debugging files")
         if name == "run":
             command.add_argument("--run", type=Path, required=True)
+            command.add_argument("--brief", action="store_true", help="Print the compact review without retaining raw files")
         else:
             command.add_argument("--output", type=Path, default=Path.cwd() if name == "doctor" else None,
                                  required=name == "demo")
@@ -179,8 +198,11 @@ def main():
     for name in ("validate-plan", "review-input", "report", "query"):
         command = commands.add_parser(name)
         command.add_argument("--run", type=Path, required=True)
+        if name == "review-input":
+            command.add_argument("--brief", action="store_true", help="Summarize passing steps and retain exceptions")
         if name == "query":
             command.add_argument("symbol")
+            command.add_argument("--limit", type=int, help="Maximum source matches per side")
             command.add_argument("--graph", action="store_true")
     setup = commands.add_parser("install")
     setup.add_argument("--agent", choices=[*HOSTS, "all"], required=True)
@@ -209,16 +231,21 @@ def main():
         elif args.command == "evaluate":
             evaluate(args.labels, args.output)
         elif args.command == "query":
+            if args.limit is not None and args.limit < 1:
+                raise ValueError("The source match limit must be positive")
             for side in ("base", "head"):
                 hits = search(args.run / side, args.symbol)
-                result = {"side": side, "source": hits}
+                result = {"side": side, "source": hits[:args.limit]}
+                if args.limit is not None:
+                    result["total_matches"] = len(hits)
+                    result["omitted"] = max(0, len(hits) - args.limit)
                 if args.graph:
                     result["graph"] = graph_query(args.run, side, args.symbol)
                 print(json.dumps(result))
         elif args.command == "report":
             print(report(args.run, read(args.run / "journey.json")))
         elif args.command == "review-input":
-            review_input(args.run)
+            review_input(args.run, compact=args.brief)
     except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     except (RuntimeError, Error) as error:

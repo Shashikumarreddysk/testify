@@ -13,6 +13,9 @@ Use UNKNOWN for unsupported expectations. Record unexplored surfaces in gaps.
 Do not inspect later history or withheld QA notes. Record reviewer corrections,
 elapsed time, misses and unsupported claims after the blind review.
 
+Start with endpoint hunks and query --limit 8. Expand when a dependency or
+source reference is unresolved. Do not truncate the approved scope.
+
 Only execute approved actions. Keep raw screenshots and traces local. Never
 include credentials, personal data or arbitrary browser scripts in plans.
 Use the manual checklist for any unresolved paths. Request independent review

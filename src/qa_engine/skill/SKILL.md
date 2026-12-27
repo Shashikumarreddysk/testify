@@ -31,3 +31,9 @@ scope before running it. Preserve unexpected differences and coverage gaps.
 Give the user a short Word report with failed checks, reproduction paths,
 explanations and relevant screenshots. Do not present guesses as defects.
 Use --watch for the live view and --keep-evidence only when requested.
+For a known destination, start with inspect URL --focus NAME. Broaden the
+inspection if the match is missing or ambiguous. For source lookup use a
+bounded query and check the omitted count. Keep logs, traces and successful
+screenshots local. Use run --run CASE --brief for compact results, or
+review-input --run COMPARISON --brief on retained evidence. Read the relevant
+evidence when a result needs adjudication.

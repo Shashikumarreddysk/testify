@@ -42,7 +42,7 @@ def frames(page, allowed):
             yield frame
 
 
-def labels(page, allowed):
+def labels(page, allowed, focus=None):
     """Extract names of interactive elements and headings, never input values."""
     entries = []
     for frame in frames(page, allowed):
@@ -59,9 +59,11 @@ def labels(page, allowed):
                     n.getAttribute('title') || n.getAttribute('placeholder') || '';
                 return [role, name.replace(/\\s+/g,' ').trim().slice(0,90), n.matches(':disabled,[aria-disabled=true]')];
             }).filter(([role,name]) => name && ['heading','link','button','tab','menuitem','textbox',
-                  'searchbox','checkbox','radio','combobox'].includes(role)).slice(0,60)""")
+                  'searchbox','checkbox','radio','combobox'].includes(role))""")
         entries.extend(f"{role}:{name}" + (" (disabled)" if disabled else "")
                        for role, name, disabled in controls)
+    if focus:
+        entries = [entry for entry in entries if focus.casefold() in entry.casefold()]
     return entries[:60]
 
 
@@ -204,8 +206,14 @@ def visit(browser, url, args, side):
                 raise Blocked(denied[0])
             if args.command == "inspect":
                 print("Visible controls and headings")
-                for entry in labels(page, allowed):
+                focus = getattr(args, "focus", None)
+                entries = labels(page, allowed, focus)
+                for entry in entries:
                     print("  " + entry)
+                if focus and not entries:
+                    print("No matching controls. Inspect without --focus to see other labels.")
+                if len(entries) == 60:
+                    print("Showing up to 60 controls. Use --focus to narrow the list.")
                 if len(list(frames(page, allowed))) != len(page.frames):
                     print("Some embedded pages require separate inspection.")
                 if missing_assets:

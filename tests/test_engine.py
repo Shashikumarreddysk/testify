@@ -6,9 +6,9 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
-from qa_engine.cli import install, run_case
+from qa_engine.cli import install, run_case, review_input
 from qa_engine.comparison import classify, pixels
-from qa_engine.contracts import digest, validate_plan, write
+from qa_engine.contracts import digest, validate_plan, write, read
 from qa_engine.demo import journey
 from qa_engine.executor import validate, human_gate, observe
 from qa_engine.report import report
@@ -226,3 +226,29 @@ class LivePreview(unittest.TestCase):
         page.mouse.move.assert_called_once_with(90, 30, steps=14)
         self.assertEqual(view.state["pointer"], [10, 5])
         self.assertGreaterEqual(view.revision, 3)
+
+
+class BriefReview(unittest.TestCase):
+    def test_preserves_every_exception(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            rows = []
+            for index, (base, head, verdict) in enumerate([
+                ("PASS", "PASS", "EQUIVALENT"), ("PASS", "FAIL", "REGRESSION"),
+                ("PASS", "BLOCKED", "UNRESOLVED"), ("UNKNOWN", "PASS", "UNRESOLVED"),
+                ("PASS", "PASS", "UNEXPECTED"), ("FAIL", "PASS", "FIX"),
+                ("FAIL", "FAIL", "EXISTING_DEFECT"), ("PASS", "PASS", "EXPECTED"),
+                ("NOT_APPLICABLE", "PASS", "NOT_COMPARABLE"),
+            ]):
+                rows.append({"step_id": str(index), "base_status": base, "head_status": head,
+                             "classification": verdict, "review_required": verdict == "REGRESSION",
+                             "differences": ["text"], "raw_private_text": "private"})
+            write(folder / "comparison.json", rows)
+            review_input(folder)
+            with patch("builtins.print"):
+                review_input(folder, compact=True)
+            brief = read(folder / "review-brief.json")
+            self.assertEqual(brief["equivalent_passes"], 1)
+            self.assertEqual(brief["findings"], read(folder / "review-input.json")["findings"][1:])
+            self.assertNotIn("private", str(brief))
+            self.assertEqual(read(folder / "comparison.json"), rows)

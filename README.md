@@ -60,6 +60,13 @@ canvas-only views may need a person or a reviewed app-specific journey.
 Checking two URLs compares observable results. A verified deployment comparison
 still requires the paired workflow and build identity checks.
 
+## Token usage
+
+See [the local measurements and comparison procedure](docs/token-usage.md).
+Use `inspect URL --focus NAME`, `query --run CASE SYMBOL --limit 8` and
+`review-input --run COMPARISON --brief` to limit agent context. These options
+preserve local evidence and do not require a model API key.
+
 ## VS Code browser tabs
 
 Install the local companion extension once from the checkout.

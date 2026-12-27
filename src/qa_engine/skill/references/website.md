@@ -9,7 +9,8 @@
    share it. Use clickElement or typeInPage only for approved actions, then
    read the page again. Use screenshotPage for relevant failures. If the host
    lacks those tools, run the CLI from the Testify workspace.
-3. With the CLI, inspect URL lists headings and controls. Inspect again after
+3. With the CLI, inspect URL lists headings and controls. Use --focus NAME
+   to narrow the list before requesting broader context. Inspect again after
    a reviewed prefix using repeated --via ROLE:NAME. Each CLI call starts a
    fresh session. Use --go-to NAME for a unique link, tab or menu item, or a
    destination inside a single navigation menu. Use --search FIELD TEXT only
