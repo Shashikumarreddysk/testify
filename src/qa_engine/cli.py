@@ -11,6 +11,7 @@ from .impact import extract, search, graph_query
 from .runner import demo, run_reviewed, launch, preview
 from .report import report
 from .evaluation import evaluate
+from .site import run_site
 from pathlib import Path
 import re
 import subprocess
@@ -139,6 +140,20 @@ def main():
     parser = argparse.ArgumentParser(prog="qa-intelligence")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("preview", help="Open the interactive demo in two VS Code tabs")
+    for name in ("inspect", "check"):
+        site = commands.add_parser(name, help="Inspect a website without a repository" if name == "inspect"
+                                   else "Check visible text and write a Word report")
+        site.add_argument("url")
+        site.add_argument("--via", action="append", default=[], metavar="ROLE:NAME")
+        site.add_argument("--go-to", metavar="NAME", help="Find a named link, tab or menu item")
+        site.add_argument("--search", nargs=2, metavar=("FIELD", "TEXT"))
+        site.add_argument("--width", type=int, default=1280)
+        site.add_argument("--watch", action="store_true")
+        site.add_argument("--chromium")
+        if name == "check":
+            site.add_argument("--expect", required=True)
+            site.add_argument("--against", help="Optional previous page URL")
+            site.add_argument("--output", type=Path, default=Path("issues.docx"))
     intake = commands.add_parser("prepare", help="Export a historical QA case")
     intake.add_argument("--repo", type=Path, default=Path.cwd())
     for name in ("base", "head"):
@@ -173,6 +188,8 @@ def main():
     setup.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
+        if args.command in ("inspect", "check"):
+            return run_site(args)
         if args.command == "prepare":
             prepare(args)
         elif args.command == "doctor":

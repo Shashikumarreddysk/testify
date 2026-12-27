@@ -30,6 +30,36 @@ when debugging to retain the underlying screenshots, browser traces, and
 step records in the details folder. The demo exits 0 when all acceptance
 checks pass, including detection of the seeded failure.
 
+## Check a website without a repository
+
+Start from a URL you are authorized to test. The CLI reads visible headings
+and controls from the running page. The site does not need a version endpoint
+or an app-specific adapter. For example, with the local Vikunja releases:
+
+```text
+python -m qa_engine.cli inspect http://127.0.0.1:3457/api/v1/docs
+python -m qa_engine.cli check http://127.0.0.1:3457/api/v1/docs --against http://127.0.0.1:3456/api/v1/docs --go-to Permissions --expect Permissions --output evidence/permissions.docx
+```
+
+Use --go-to for a named link, menu item or tab. Testify can open a unique
+navigation menu when the destination is hidden. Repeat --via ROLE:NAME for
+reviewed steps. Use --search "searchbox:Search" "blue" to test a filter,
+--width 390 for a narrow viewport, and --watch for a live preview.
+Each check uses an isolated browser. The report includes failure screenshots
+and explains blocked checks. Choose a new output path for each run.
+
+Use **Tasks: Run Task** in VS Code to inspect a URL, check visible text or
+watch the demo. In Copilot Chat, use **/testify** with a goal and expectation.
+For Codex and Copilot, install the shared skill using the commands below.
+The host can use VS Code browser tools when available, and otherwise use
+the CLI. See the [website workflow](src/qa_engine/skill/references/website.md).
+
+Website checks restrict requests to same-origin GET and HEAD. Login, external
+content, write operations, ambiguous controls, closed shadow roots and
+canvas-only views may need a person or a reviewed app-specific journey.
+Checking two URLs compares observable results. A verified deployment comparison
+still requires the paired workflow and build identity checks.
+
 ## VS Code browser tabs
 
 Install the local companion extension once from the checkout.
@@ -129,8 +159,8 @@ also works without Graphify.
 ## Skill installation
 
 ```text
-qa-intelligence install --agent all --scope project --dry-run
-qa-intelligence install --agent all --scope project
+python -m qa_engine.cli install --agent codex --scope project
+python -m qa_engine.cli install --agent copilot --scope project
 ```
 
 Choose copilot, antigravity, codex, claude or all. Personal scope uses the

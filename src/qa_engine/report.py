@@ -106,6 +106,10 @@ def report(folder, journey, destination=None):
     if any(result.get(side) in ("BLOCKED", "UNKNOWN") for result in findings
            for side in ("base_status", "head_status")):
         doc.add_paragraph("Some checks could not be completed.")
+    return save_document(doc, destination)
+
+
+def save_document(doc, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as tmp:
         file = Path(tmp) / "issues.docx"

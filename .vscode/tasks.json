@@ -1,0 +1,87 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Testify: Inspect a website",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m",
+        "qa_engine.cli",
+        "inspect",
+        "${input:website}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Testify: Check visible text",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m",
+        "qa_engine.cli",
+        "check",
+        "${input:website}",
+        "--expect",
+        "${input:expected}",
+        "--output",
+        "${input:report}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
+      "label": "Testify: Watch a local demo",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m",
+        "qa_engine.cli",
+        "demo",
+        "--watch",
+        "--controls",
+        "1",
+        "--output",
+        "${input:demoFolder}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "website",
+      "type": "promptString",
+      "description": "Approved website URL, without credentials"
+    },
+    {
+      "id": "expected",
+      "type": "promptString",
+      "description": "Exact text that should appear"
+    },
+    {
+      "id": "report",
+      "type": "promptString",
+      "description": "New Word document path",
+      "default": "evidence/website/issues.docx"
+    },
+    {
+      "id": "demoFolder",
+      "type": "promptString",
+      "description": "New demo folder",
+      "default": "evidence/watch-demo"
+    }
+  ]
+}

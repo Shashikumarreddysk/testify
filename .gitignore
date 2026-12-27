@@ -5,3 +5,5 @@ build/
 evidence/
 .testify-tabs-*.json
 .testify-tabs-*.json.result
+.agents/skills/qa-intelligence/
+.github/skills/qa-intelligence/
