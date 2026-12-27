@@ -105,9 +105,12 @@ def journey():
         step = {"id": key, "intent": intent, "actions": actions, "expected_base": expected,
                 "expected_head": expected, "requirement_refs": ["Demo profile contract"],
                 "route": "/profile" if key in ("profile", "edit", "save", "reload") else "/"}
+        step["path_label"] = {"login": "Login", "dashboard": "Account"}.get(key, key.title())
         if key == "save":
             step["api"] = {"method": "PUT", "path": "/api/profile", "field": "ok", "value": True}
         if key == "reload":
+            step["issue_title"] = "Profile name reverts after saving"
+            step["instruction"] = "Change the name from Alex to Sam. Select Save, wait for \u201cSaved\u201d, then reload the page."
             step["read"] = {"path": "/api/profile", "field": "name", "value": "Sam"}
         result.append(step)
     return {"id": "profile", "role": "member", "fixture_ref": "profile-1",

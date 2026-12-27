@@ -8,8 +8,8 @@ from playwright.sync_api import Error, sync_playwright
 
 from .contracts import read, write, digest, validate_plan
 from .impact import extract, search, graph_query
-from .runner import demo, paired, launch
-from .comparison import report
+from .runner import demo, run_reviewed, launch
+from .report import report
 from .evaluation import evaluate
 from pathlib import Path
 import re
@@ -84,7 +84,7 @@ def install(args):
 
 def doctor(args):
     versions = {}
-    for name in ("testify-qa", "playwright", "Pillow", "jsonschema", "graphifyy"):
+    for name in ("testify-qa", "playwright", "Pillow", "python-docx", "jsonschema", "graphifyy"):
         try:
             versions[name] = version(name)
         except PackageNotFoundError:
@@ -119,7 +119,8 @@ def run_case(args):
     journey["source_refs"] = [ref for change in plan["changes"] for ref in change["source_refs"]]
     journey["surfaces"] = plan["surfaces"]
     journey["gaps"] = plan["gaps"]
-    result = paired(root / "changed-build", journey, builds, args.chromium)
+    result = run_reviewed(root, journey, builds, args.chromium, args.keep_evidence)
+    print(root / "issues.docx")
     if any("BLOCKED" in (row["base_status"], row["head_status"]) for row in result):
         return 1
     return 3 if any("FAIL" in (row["base_status"], row["head_status"]) for row in result) else 0
@@ -144,6 +145,8 @@ def main():
     for name in ("doctor", "demo", "run"):
         command = commands.add_parser(name)
         command.add_argument("--chromium")
+        if name in ("run", "demo"):
+            command.add_argument("--keep-evidence", action="store_true", help="Keep detailed debugging files")
         if name == "run":
             command.add_argument("--run", type=Path, required=True)
         else:
@@ -171,8 +174,8 @@ def main():
         elif args.command == "doctor":
             return doctor(args)
         elif args.command == "demo":
-            demo(args.output, args.chromium, args.controls)
-            print(args.output / "summary.json")
+            demo(args.output, args.chromium, args.controls, args.keep_evidence)
+            print(args.output / "issues.docx")
         elif args.command == "install":
             install(args)
         elif args.command == "validate-plan":
@@ -190,7 +193,7 @@ def main():
                     result["graph"] = graph_query(args.run, side, args.symbol)
                 print(json.dumps(result))
         elif args.command == "report":
-            report(args.run, read(args.run / "journey.json"))
+            print(report(args.run, read(args.run / "journey.json")))
         elif args.command == "review-input":
             review_input(args.run)
     except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:

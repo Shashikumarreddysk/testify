@@ -3,7 +3,9 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from .comparison import compare, report
+from .comparison import compare
+from .report import report
+from tempfile import TemporaryDirectory
 from .contracts import write
 from .demo import journey, server
 from .executor import execute, observe, validate
@@ -52,7 +54,7 @@ def verify(p, builds, plan):
             raise ValueError("Unequal logical conditions")
 
 
-def paired(folder, plan, builds, chromium=None, synthetic=False):
+def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=None):
     validate(plan)
     folder.mkdir(parents=True)
     manifest = {"builds": builds, "state": "PREPARING", "synthetic": synthetic}
@@ -74,7 +76,8 @@ def paired(folder, plan, builds, chromium=None, synthetic=False):
         findings = compare(folder, plan, synthetic)
         manifest["state"] = "REPORTING"
         write(folder / "manifest.json", manifest)
-        report(folder, plan)
+        if document is not None:
+            report(folder, plan, document)
         manifest["state"] = "COMPLETE"
         write(folder / "summary.json", {"classifications": [item["classification"] for item in findings]})
         return findings
@@ -87,9 +90,28 @@ def paired(folder, plan, builds, chromium=None, synthetic=False):
         write(folder / "manifest.json", manifest)
 
 
-def demo(root, chromium=None, controls=3):
+def run_reviewed(root, plan, builds, chromium=None, keep_evidence=False):
+    document = root / "issues.docx"
+    if document.exists():
+        raise ValueError("Choose a fresh case folder to preserve the existing report")
+    if keep_evidence:
+        return paired(root / "changed-build", plan, builds, chromium, document=document)
+    with TemporaryDirectory() as tmp:
+        return paired(Path(tmp) / "changed-build", plan, builds, chromium, document=document)
+
+
+def demo(root, chromium=None, controls=3, keep_evidence=False):
+    root.mkdir(parents=True)
+    if keep_evidence:
+        _demo(root / "details", root / "issues.docx", chromium, controls)
+    else:
+        with TemporaryDirectory() as tmp:
+            _demo(Path(tmp) / "details", root / "issues.docx", chromium, controls)
+
+
+def _demo(root, document, chromium, controls):
     if not 1 <= controls <= 20:
-        raise ValueError("Choose 1â€“20 controls")
+        raise ValueError("Choose 1 to 20 controls")
     root.mkdir(parents=True)
     for index in range(controls):
         name = "same-build" if index == 0 else f"same-build-{index + 1}"
@@ -98,7 +120,7 @@ def demo(root, chromium=None, controls=3):
         if any(item["classification"] != "EQUIVALENT" or item["base_status"] != "PASS" for item in result):
             raise RuntimeError(f"Control failed in {name}")
     with server() as base, server(broken=True) as head:
-        result = paired(root / "changed-build", journey(), [base, head], chromium, True)
+        result = paired(root / "changed-build", journey(), [base, head], chromium, True, document=document)
     passed = [item["classification"] for item in result] == ["EQUIVALENT"] * 5 + ["REGRESSION"]
     write(root / "summary.json", {"controls": controls, "seeded_regression_detected": passed})
     if not passed:

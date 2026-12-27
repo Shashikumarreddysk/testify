@@ -1,0 +1,94 @@
+"""Write a self-contained QA handoff from the recorded failed checks."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from docx import Document
+from docx.oxml.ns import qn
+from docx.shared import Inches, Pt, RGBColor
+
+from .contracts import read
+
+
+def make_document():
+    doc = Document()
+    section = doc.sections[0]
+    section.page_width, section.page_height = Inches(8.5), Inches(11)
+    section.left_margin = section.right_margin = Inches(1)
+    section.top_margin = section.bottom_margin = Inches(1)
+    for name, size in (("Normal", 12), ("Title", 18), ("Heading 1", 15)):
+        style = doc.styles[name]
+        style.font.name = "Times New Roman"
+        style.font.size = Pt(size)
+        style.font.color.rgb = RGBColor(0, 0, 0)
+        style.paragraph_format.space_before = Pt(0)
+        style.paragraph_format.space_after = Pt(6)
+        style.paragraph_format.line_spacing = 1.1
+        fonts = style.element.find(".//" + qn("w:rFonts"))
+        for key in list(fonts.attrib):
+            if "theme" in key.lower():
+                del fonts.attrib[key]
+    for border in doc.styles["Title"].element.xpath("./w:pPr/w:pBdr/w:bottom"):
+        border.set(qn("w:val"), "nil")
+    return doc
+
+
+def describe(step, row):
+    expected = row["expected"]
+    if "read" in row and not row["read"]["passed"]:
+        check = row["read"]
+        if check["status"] != 200:
+            return f"The saved value could not be verified. The request returned HTTP {check['status']}."
+        return (f"After reloading, the saved {check['field']} was \u201c{check['value']}\u201d. "
+                f"The expected value was \u201c{step['read']['value']}\u201d.")
+    if "api" in row and not row["api"]["passed"]:
+        check = row["api"]
+        if check["status"] != 200:
+            return f"The request returned HTTP {check['status']} instead of a successful response."
+        return f"The response showed \u201c{check['value']}\u201d for {check['field']} instead of \u201c{step['api']['value']}\u201d."
+    page = row["after"]
+    if step.get("route", page["route"]) != page["route"]:
+        return f"The page opened at {page['route']} instead of {step['route']}."
+    if row.get("reason") == "Expected state missing":
+        visible = " ".join(page["text"].split())[:180]
+        return f"Expected to see \u201c{expected}\u201d. The page showed \u201c{visible}\u201d."
+    if row["errors"]:
+        return "The browser reported an error during this step."
+    return "A request failed during this step."
+
+
+def report(folder, journey, destination=None):
+    folder = Path(folder)
+    destination = destination or folder / "issues.docx"
+    findings = read(folder / "comparison.json")
+    current = read(folder / "current/run.json")
+    doc = make_document()
+    synthetic = read(folder / "manifest.json").get("synthetic")
+    doc.add_heading("Demo issues" if synthetic else "QA issues", 0)
+    path = []
+    count = 0
+    for step, result, row in zip(journey["steps"], findings, current, strict=True):
+        path.append(step.get("path_label", step["intent"]))
+        if result["head_status"] != "FAIL":
+            continue
+        count += 1
+        heading = doc.add_heading(step.get("issue_title", step["intent"]), 1)
+        if count > 1:
+            heading.paragraph_format.page_break_before = True
+        doc.add_paragraph(" → ".join(path))
+        if step.get("instruction"):
+            doc.add_paragraph(step["instruction"])
+        doc.add_paragraph(describe(step, row))
+        screenshot = (folder / "current" / row["after"]["screenshot"]).resolve()
+        if not screenshot.is_relative_to((folder / "current").resolve()):
+            raise ValueError("Invalid screenshot path")
+        doc.add_picture(str(screenshot), width=Inches(6))
+    if not count:
+        doc.add_paragraph("No issues were found in the checks that ran.")
+    if any(result["head_status"] in ("BLOCKED", "UNKNOWN") for result in findings):
+        doc.add_paragraph("Some checks could not be completed.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as tmp:
+        file = Path(tmp) / "issues.docx"
+        doc.save(file)
+        file.replace(destination)
+    return destination

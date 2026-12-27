@@ -13,7 +13,7 @@ Use Python 3.10 or newer in a virtual environment.
 python -m pip install .
 python -m playwright install chromium
 qa-intelligence doctor
-qa-intelligence demo --output evidence/demo
+qa-intelligence demo --output demo-report
 ```
 
 The CLI also supports installed Chrome or an explicit executable via
@@ -21,11 +21,14 @@ The CLI also supports installed Chrome or an explicit executable via
 runs three same-build controls and one comparison. Set `--controls 20` for
 the longer repeatability check. Each server has its own in-memory store.
 
-Open `evidence/demo/changed-build/report.html`. The candidate acknowledges
-the profile update but loses it. The reload check must detect the regression.
-Inspect `previous/run.json`, `current/run.json`, PNGs and the synthetic traces
-with `python -m playwright show-trace PATH_TO_TRACE.zip`. The demo exits 0
-when its acceptance gates pass, including detection of the seeded failure.
+Open **demo-report/issues.docx** in Word. It contains the failed step, the
+path to reproduce it, what happened, and the screenshot. The demo catches
+a profile update that appears to save but disappears on reload.
+
+The default output contains only the Word document. Use `--keep-evidence`
+when debugging to retain the underlying screenshots, browser traces, and
+step records in the details folder. The demo exits 0 when all acceptance
+checks pass, including detection of the seeded failure.
 
 ## Historical QA planning
 

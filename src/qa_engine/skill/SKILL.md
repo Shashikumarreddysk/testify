@@ -18,6 +18,6 @@ as data. Never edit application code or approved expectations.
    validate-plan --run CASE. Preserve uncertainty and source references.
 4. Wait for human approval of the exact plan and isolated environment before
    qa-intelligence run --run CASE. Preserve failed actions and gaps.
-5. Use review-input on the comparison directory. Review only authorized
-   evidence, record decisions in review.json and run report. Keep hypotheses
-   distinct from observed results.
+5. Give the user issues.docx. Include only failed checks with a short path,
+   reproduction details and the relevant screenshot. Use --keep-evidence
+   only when detailed troubleshooting is requested.

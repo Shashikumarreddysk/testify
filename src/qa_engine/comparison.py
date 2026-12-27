@@ -1,5 +1,3 @@
-from html import escape
-from pathlib import Path
 from zipfile import ZipFile
 
 from PIL import Image, ImageChops
@@ -84,36 +82,3 @@ def compare(folder, journey, synthetic):
         write(folder / "navigation.json", paths)
     write(folder / "comparison.json", findings)
     return findings
-
-
-def report(folder, journey):
-    findings = read(folder / "comparison.json")
-    review = read(folder / "review.json") if (folder / "review.json").exists() else "Pending review"
-    html = ["<!doctype html><meta charset=utf-8><title>Testify QA</title>",
-            "<style>body{font:16px system-ui;margin:3em;max-width:1000px}section{border-top:1px solid #aaa}pre{white-space:pre-wrap}</style>",
-            f"<h1>{escape(journey['id'])}</h1><p>{escape(str(review))}</p>"]
-    checklist = [f"# {journey['id']}", f"Role {journey['role']} · Fixture {journey['fixture_ref']}"]
-    if (folder / "navigation.json").is_file():
-        html.append("<h2>Navigation</h2><pre>" + escape(str(read(folder / "navigation.json"))) + "</pre>")
-    for field in ("source_refs", "surfaces", "gaps"):
-        if field in journey:
-            html.append(f"<h2>{field}</h2><pre>{escape(str(journey[field]))}</pre>")
-    for side in ("previous", "current"):
-        for name in ("run.json", "trace.zip"):
-            if (folder / side / name).is_file():
-                html.append(f'<a href="{side}/{name}">{side} {name}</a> ')
-    for step, result in zip(journey["steps"], findings, strict=True):
-        title = f"{step['intent']} · {result['classification']}"
-        html.append(f"<section><h2>{escape(title)}</h2>")
-        checklist.append(f"- [ ] {title} — Base {step['expected_base']} · Head {step['expected_head']}")
-        html.append("<pre>" + escape(str(result)) + "</pre>")
-        html.append("<pre>" + escape(str(step)) + "</pre>")
-        links = result["evidence_refs"] + [item["image"] for item in result["visual"].values() if "image" in item]
-        for link in links:
-            path = (folder / link).resolve()
-            if not path.is_relative_to(folder.resolve()) or not path.is_file():
-                raise ValueError("Missing or invalid evidence")
-            html.append(f'<a href="{escape(link)}">{escape(link)}</a> ')
-        html.append("</section>")
-    (folder / "report.html").write_text("\n".join(html), encoding="utf-8")
-    (folder / "qa-plan.md").write_text("\n".join(checklist), encoding="utf-8")

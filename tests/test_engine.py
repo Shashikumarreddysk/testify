@@ -11,6 +11,8 @@ from qa_engine.comparison import classify, pixels
 from qa_engine.contracts import digest, validate_plan, write
 from qa_engine.demo import journey
 from qa_engine.executor import validate
+from qa_engine.report import report
+from docx import Document
 
 
 class Contracts(unittest.TestCase):
@@ -93,3 +95,33 @@ class Comparison(unittest.TestCase):
             self.assertEqual(pixels(a, b, diff)["pixels"], 1)
             image.resize((3, 3)).save(b)
             self.assertFalse(pixels(a, b, diff)["comparable"])
+
+
+class IssueDocument(unittest.TestCase):
+    def test_only_failed_steps_and_embedded_screenshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "current").mkdir()
+            write(root / "manifest.json", {"synthetic": True})
+            plan = journey()
+            rows = []
+            findings = []
+            for step in plan["steps"]:
+                rows.append({"expected": step["expected_head"]})
+                findings.append({"head_status": "PASS"})
+            rows[-1]["after"] = {"screenshot": "reload.png", "text": "Alex"}
+            rows[-1]["read"] = {"passed": False, "field": "name", "value": "Alex", "status": 200}
+            findings[-1]["head_status"] = "FAIL"
+            write(root / "current/run.json", rows)
+            write(root / "comparison.json", findings)
+            Image.new("RGB", (200, 120)).save(root / "current/reload.png")
+            doc = Document(report(root, plan))
+            content = " ".join(p.text for p in doc.paragraphs)
+            self.assertIn("Login \u2192 Account \u2192 Profile \u2192 Edit \u2192 Save \u2192 Reload", content)
+            self.assertIn("Alex", content)
+            self.assertIn("Sam", content)
+            self.assertNotIn("PASS", content)
+            self.assertEqual(len(doc.inline_shapes), 1)
+            findings[-1]["head_status"] = "PASS"
+            write(root / "comparison.json", findings)
+            self.assertEqual(len(Document(report(root, plan)).inline_shapes), 0)

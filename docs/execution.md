@@ -16,7 +16,7 @@ Supported operations are click, fill, check, select, verify and reload.
 Locators use button, link, heading, checkbox, tab, label or testid. Use
 synthetic values only. Add route for a path assertion, api for a response
 check and read for a separate backend read. Each check has path, field and
-value. API checks also require method. The runner checks HTTP 200 and the
+value. API checks also require method. Use path_label for a short navigation label, issue_title for a plain-language heading and instruction for reproduction details. The runner checks HTTP 200 and the
 selected JSON field. Mark approved_change true only after independent review.
 
 Write environment.json as an array of two objects in base then head order.
@@ -33,18 +33,24 @@ Keep approvals under reviewer control.
 
 ```text
 qa-intelligence run --run ../private-case
+```
+
+Open **../private-case/issues.docx**. It contains only failed checks with
+their paths and screenshots. The temporary debugging data is removed at
+the end of the run. To retain it, use `--keep-evidence` with the run command.
+With this option you can also run
+
+```text
 qa-intelligence review-input --run ../private-case/changed-build
 qa-intelligence report --run ../private-case/changed-build
 ```
 
 The review export contains step identifiers, classifications and difference
-categories. Inspect before sharing. Place reviewer decisions in review.json
-inside the comparison directory and regenerate the report. Keep previous
+categories. Inspect before sharing. The report command creates a fresh issues.docx in the comparison directory. Keep previous
 runs and approvals intact. Use a fresh case for retries.
 
 Exit 0 indicates completion, 1 an execution error or blocked action, 2 invalid
-input or unavailable capability, and 3 a failed product assertion. Check
-manifest.json and comparison.json for unresolved cases.
+input or unavailable capability, and 3 a failed product assertion. The document notes incomplete checks.
 
 ## Blind evaluation
 
