@@ -1,11 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "testify-qa"
 version = "0.1.0"
 requires-python = ">=3.10"
+dependencies = ["jsonschema>=4.23,<5", "playwright==1.62.0", "Pillow==13.0.0"]
 
 [project.scripts]
 qa-intelligence = "qa_engine.cli:main"
+
+[tool.setuptools.package-data]
+qa_engine = ["*.json", "skill/*.md", "skill/references/*.md"]

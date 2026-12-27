@@ -1,0 +1,186 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "base_sha": {
+      "type": "string",
+      "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+    },
+    "target_sha": {
+      "type": "string",
+      "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "source_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "old_behavior": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_behavior": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disposition": {
+            "enum": [
+              "test",
+              "exclude",
+              "gap"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "source_refs",
+          "old_behavior",
+          "new_behavior",
+          "disposition"
+        ]
+      },
+      "minItems": 1
+    },
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "change_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "minItems": 1
+          },
+          "status": {
+            "enum": [
+              "DIRECT",
+              "INFERRED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "change_ids",
+          "status",
+          "reason",
+          "route"
+        ]
+      }
+    },
+    "journeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "intent": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expected_base": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expected_head": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "requirement_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "intent",
+                "expected_base",
+                "expected_head",
+                "requirement_refs"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "steps"
+        ]
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "UNKNOWN",
+              "BLOCKED"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "status"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "base_sha",
+    "target_sha",
+    "changes",
+    "surfaces",
+    "journeys",
+    "gaps"
+  ]
+}

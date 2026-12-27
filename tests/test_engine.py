@@ -1,0 +1,95 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from PIL import Image
+
+from qa_engine.cli import install, run_case
+from qa_engine.comparison import classify, pixels
+from qa_engine.contracts import digest, validate_plan, write
+from qa_engine.demo import journey
+from qa_engine.executor import validate
+
+
+class Contracts(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "head").mkdir()
+        (self.root / "head/app.py").write_text("print(1)")
+        manifest = {"base_sha": "a" * 40, "target_sha": "b" * 40}
+        write(self.root / "manifest.json", manifest)
+        self.plan = {**manifest, "schema_version": 1, "changes": [
+            {"id": "C1", "source_refs": ["head:app.py:1"], "old_behavior": "UNKNOWN",
+             "new_behavior": "Print", "disposition": "test"}],
+            "surfaces": [{"id": "S1", "change_ids": ["C1"], "status": "DIRECT",
+                          "reason": "Changed", "route": "/"}],
+            "journeys": [journey()], "gaps": []}
+        write(self.root / "plan.json", self.plan)
+
+    def test_valid_plan(self):
+        self.assertEqual(validate_plan(self.root), self.plan)
+
+    def test_invalid_source(self):
+        for source in ("head:app.py:2", "head:../manifest.json:1", "head:app.py:0"):
+            self.plan["changes"][0]["source_refs"] = [source]
+            write(self.root / "plan.json", self.plan)
+            with self.assertRaises(ValueError):
+                validate_plan(self.root)
+
+    def test_unapproved_changes(self):
+        write(self.root / "approval.json", {"reviewer": "QA", "plan_sha256": digest(self.root / "plan.json")})
+        self.plan["gaps"].append({"status": "UNKNOWN", "reason": "new"})
+        write(self.root / "plan.json", self.plan)
+        with self.assertRaisesRegex(ValueError, "exact plan"):
+            run_case(SimpleNamespace(run=self.root))
+
+    def test_actions(self):
+        plan = journey()
+        validate(plan)
+        plan["steps"][0]["actions"] = [["evaluate", "alert()"]]
+        with self.assertRaises(ValueError):
+            validate(plan)
+
+    def test_install(self):
+        with patch("pathlib.Path.cwd", return_value=self.root):
+            args = SimpleNamespace(scope="project", agent="all", dry_run=True)
+            install(args)
+            self.assertFalse((self.root / ".agents").exists())
+            args.dry_run = False
+            install(args)
+            self.assertEqual(len(list(self.root.rglob("SKILL.md"))), 3)
+            with self.assertRaises(ValueError):
+                install(args)
+
+
+class Comparison(unittest.TestCase):
+    def test_status_pairs(self):
+        for a, b, diff, approved, expected in [
+            ("PASS", "PASS", [], False, "EQUIVALENT"),
+            ("PASS", "PASS", ["image"], True, "EXPECTED"),
+            ("PASS", "PASS", ["image"], False, "UNEXPECTED"),
+            ("PASS", "FAIL", [], False, "REGRESSION"),
+            ("FAIL", "PASS", [], False, "FIX"),
+            ("FAIL", "FAIL", [], False, "EXISTING_DEFECT"),
+            ("FAIL", "FAIL", ["read"], False, "REVIEW_BOTH_FAILURES"),
+            ("BLOCKED", "PASS", [], False, "UNRESOLVED"),
+            ("PASS", "UNKNOWN", [], False, "UNRESOLVED"),
+            ("PASS", "NOT_APPLICABLE", [], False, "NOT_COMPARABLE"),
+        ]:
+            with self.subTest(a=a, b=b):
+                self.assertEqual(classify({"status": a}, {"status": b}, diff, approved), expected)
+
+    def test_pixels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b, diff = [Path(tmp) / name for name in ("a.png", "b.png", "diff.png")]
+            image = Image.new("RGB", (2, 2))
+            image.save(a)
+            image.putpixel((0, 0), (1, 0, 0))
+            image.save(b)
+            self.assertEqual(pixels(a, b, diff)["pixels"], 1)
+            image.resize((3, 3)).save(b)
+            self.assertFalse(pixels(a, b, diff)["comparable"])

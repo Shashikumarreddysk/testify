@@ -1,5 +1,16 @@
 import argparse
 import json
+import shutil
+import tempfile
+from importlib.resources import files
+from importlib.metadata import version, PackageNotFoundError
+from playwright.sync_api import Error, sync_playwright
+
+from .contracts import read, write, digest, validate_plan
+from .impact import extract, search, graph_query
+from .runner import demo, paired, launch
+from .comparison import report
+from .evaluation import evaluate
 from pathlib import Path
 import re
 import subprocess
@@ -42,7 +53,83 @@ def prepare(args):
     (output / "requirements.md").write_text(requirements, encoding="utf-8")
     manifest = {"base_sha": args.base, "target_sha": args.head}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    extract(output, git, revisions)
     print(output)
+
+
+HOSTS = {
+    "copilot": (".github/skills", ".copilot/skills"),
+    "antigravity": (".agents/skills", ".gemini/config/skills"),
+    "codex": (".agents/skills", ".agents/skills"),
+    "claude": (".claude/skills", ".claude/skills"),
+}
+
+
+def install(args):
+    personal = args.scope == "personal"
+    root = Path.home() if personal else Path.cwd()
+    hosts = HOSTS if args.agent == "all" else [args.agent]
+    targets = sorted({root / HOSTS[host][personal] / "qa-intelligence" for host in hosts})
+    source = files("qa_engine").joinpath("skill")
+    if any(path.exists() or path.is_symlink() for path in targets):
+        raise ValueError("Skill already exists; inspect before replacing")
+    for target in targets:
+        print(target)
+        if not args.dry_run:
+            shutil.copytree(source, target)
+            shutil.copyfile(files("qa_engine").joinpath("plan.schema.json"), target / "plan.schema.json")
+            hashes = {p.relative_to(target).as_posix(): digest(p) for p in target.rglob("*") if p.is_file()}
+            write(target / "install.json", {"version": version("testify-qa"), "sha256": hashes})
+
+
+def doctor(args):
+    versions = {}
+    for name in ("testify-qa", "playwright", "Pillow", "jsonschema", "graphifyy"):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = None
+    with tempfile.TemporaryDirectory(dir=args.output):
+        with sync_playwright() as p:
+            browser = launch(p, args.chromium)
+            versions["browser"] = browser.version
+            browser.close()
+    versions["git"] = subprocess.check_output(["git", "--version"]).decode().strip()
+    versions["tar"] = shutil.which("tar")
+    versions["cwd"] = str(Path.cwd())
+    print(json.dumps(versions, indent=2))
+    return 0 if versions["tar"] else 2
+
+
+def run_case(args):
+    root = args.run
+    plan = validate_plan(root)
+    approval = read(root / "approval.json")
+    if not approval["reviewer"] or approval["plan_sha256"] != digest(root / "plan.json"):
+        raise ValueError("Review the exact plan before execution")
+    if approval["environment_sha256"] != digest(root / "environment.json"):
+        raise ValueError("Environment changed after review")
+    builds = read(root / "environment.json")
+    if [env["sha"] for env in builds] != [plan["base_sha"], plan["target_sha"]]:
+        raise ValueError("Builds do not match the plan")
+    journeys = plan["journeys"]
+    if len(journeys) != 1:
+        raise ValueError("Use one journey per separately seeded case")
+    journey = journeys[0]
+    journey["source_refs"] = [ref for change in plan["changes"] for ref in change["source_refs"]]
+    journey["surfaces"] = plan["surfaces"]
+    journey["gaps"] = plan["gaps"]
+    result = paired(root / "changed-build", journey, builds, args.chromium)
+    if any("BLOCKED" in (row["base_status"], row["head_status"]) for row in result):
+        return 1
+    return 3 if any("FAIL" in (row["base_status"], row["head_status"]) for row in result) else 0
+
+
+def review_input(folder):
+    findings = read(folder / "comparison.json")
+    safe = [{k: row[k] for k in ("step_id", "base_status", "head_status", "classification",
+                                  "differences", "review_required")} for row in findings]
+    write(folder / "review-input.json", {"findings": safe, "review": "PENDING"})
 
 
 def main():
@@ -54,12 +141,65 @@ def main():
         intake.add_argument("--" + name, required=True)
     for name in ("requirements", "output"):
         intake.add_argument("--" + name, type=Path, required=True)
+    for name in ("doctor", "demo", "run"):
+        command = commands.add_parser(name)
+        command.add_argument("--chromium")
+        if name == "run":
+            command.add_argument("--run", type=Path, required=True)
+        else:
+            command.add_argument("--output", type=Path, default=Path.cwd() if name == "doctor" else None,
+                                 required=name == "demo")
+        if name == "demo":
+            command.add_argument("--controls", type=int, default=3)
+    evaluation = commands.add_parser("evaluate")
+    evaluation.add_argument("--labels", type=Path, required=True)
+    evaluation.add_argument("--output", type=Path, required=True)
+    for name in ("validate-plan", "review-input", "report", "query"):
+        command = commands.add_parser(name)
+        command.add_argument("--run", type=Path, required=True)
+        if name == "query":
+            command.add_argument("symbol")
+            command.add_argument("--graph", action="store_true")
+    setup = commands.add_parser("install")
+    setup.add_argument("--agent", choices=[*HOSTS, "all"], required=True)
+    setup.add_argument("--scope", choices=["project", "personal"], required=True)
+    setup.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
-        prepare(args)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if args.command == "prepare":
+            prepare(args)
+        elif args.command == "doctor":
+            return doctor(args)
+        elif args.command == "demo":
+            demo(args.output, args.chromium, args.controls)
+            print(args.output / "summary.json")
+        elif args.command == "install":
+            install(args)
+        elif args.command == "validate-plan":
+            validate_plan(args.run)
+            print("Valid plan")
+        elif args.command == "run":
+            return run_case(args)
+        elif args.command == "evaluate":
+            evaluate(args.labels, args.output)
+        elif args.command == "query":
+            for side in ("base", "head"):
+                hits = search(args.run / side, args.symbol)
+                result = {"side": side, "source": hits}
+                if args.graph:
+                    result["graph"] = graph_query(args.run, side, args.symbol)
+                print(json.dumps(result))
+        elif args.command == "report":
+            report(args.run, read(args.run / "journey.json"))
+        elif args.command == "review-input":
+            review_input(args.run)
+    except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
+    except (RuntimeError, Error) as error:
+        print(str(error))
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
