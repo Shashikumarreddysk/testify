@@ -31,6 +31,12 @@ async function handleRequest(payload) {
         await openBuilds(payload, true);
         return "opened";
     }
+    if (payload.kind === "review" && vscode.workspace.isTrusted) {
+        const url = origin(payload.url);
+        if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("Expected a local review.");
+        await vscode.commands.executeCommand("workbench.action.browser.open", {url});
+        return "opened";
+    }
     if (!vscode.workspace.isTrusted || typeof payload.message !== "string"
         || payload.message.length > 600) {
         throw new Error("Invalid Testify request.");

@@ -73,7 +73,7 @@ Install the local companion extension once from the checkout.
 
 ```text
 python vscode/package_extension.py
-code --install-extension build/testify-tabs-0.1.2.vsix
+code --install-extension build/testify-tabs-0.1.3.vsix
 ```
 
 Choose **Testify: Preview Demo in Browser Tabs** in the Command Palette or
@@ -110,6 +110,38 @@ Add `--watch` to a reviewed run for a local preview of the approved steps.
 Use it only with test data. The viewer hides recognized password and code
 fields. It runs on loopback and does not save a video. The visible typing
 deliberately slows input and can trigger per-keystroke validation.
+
+## Review differences together
+
+In VS Code run **Tasks: Run Task** and choose **Testify: Compare builds and
+pause for review**, or use a new report folder from the terminal.
+
+```text
+python -m qa_engine.cli demo --controls 1 --review --output evidence/review-demo
+python -m qa_engine.cli run --run ../private-case --review --brief
+```
+
+The **Testify | Compare builds** tab shows the previous and current browser
+sessions side by side after each step. The runner pauses at a failed check
+or unexpected visual or functional change. Matched and pre-approved checks
+continue automatically. Small image-only shifts below 0.1% of the viewport
+do not trigger a pause. The raw comparison remains available for review.
+
+The local panel and VS Code notification identify the step and the type of
+difference. Choose **Confirm issue**, **Expected change** or **Unsure**.
+After five minutes without a decision, the result stays pending. Decisions
+are separate from the automated check and its exit code. An expected change
+does not turn a failed assertion into a pass.
+
+**Test manually** lets you click either paused session or enter synthetic
+text in an active field. Use it only on isolated test builds. The original
+screenshots are preserved. After manual testing, remaining steps are blocked
+to prevent testing against altered state. Start a fresh run to continue.
+
+The panel runs on loopback. It sends no screenshots or review decisions to
+a model. The wait requires no calls to an agent. When an agent starts the
+CLI, its tool timeout and any final response depend on the host.
+Use --review for the paired panel or --watch for the single live viewer.
 
 ## When a person needs to act
 

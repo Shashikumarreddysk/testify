@@ -12,4 +12,4 @@ dependencies = ["jsonschema>=4.23,<5", "playwright==1.62.0", "Pillow==13.0.0", "
 qa-intelligence = "qa_engine.cli:main"
 
 [tool.setuptools.package-data]
-qa_engine = ["*.json", "skill/*.md", "skill/references/*.md"]
+qa_engine = ["*.html", "*.json", "skill/*.md", "skill/references/*.md"]

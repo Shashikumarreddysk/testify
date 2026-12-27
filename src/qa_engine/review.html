@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testify | Compare builds</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f2f5fa;color:#15233c;margin:0 auto;padding:20px;max-width:1700px}
+header,section,footer{background:white;border:1px solid #d5dce7;border-radius:10px;padding:16px}
+h1{font-size:21px;display:inline;margin:0}h2{font-size:16px;margin:0 0 10px}p{margin:8px 0;line-height:1.45}
+#state{float:right;font-weight:600;color:#125e70}#views{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+section{min-width:0}img{display:block;width:100%;border:1px solid #ccd5df;border-radius:5px}
+img[hidden],button[hidden],div[hidden],footer[hidden]{display:none}
+#views.manual img{cursor:crosshair}button{font:inherit;background:white;color:#173152;padding:10px 14px;border-radius:7px;border:1px solid #a8b8cb;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}button.primary{background:#164c9c;color:white;border-color:#164c9c}
+footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#hint{flex-basis:100%;color:#354e68}
+input{width:100%;padding:9px;border:1px solid #a8b8cb;border-radius:6px;margin-top:10px;font:inherit}
+#step{font-weight:600}#detail{overflow-wrap:anywhere;color:#354e68}
+@media(max-width:650px){body{padding:8px}section{padding:8px}#views{gap:5px}}
+</style>
+<header><span id="state">Running</span><h1>Testify</h1><p id="step">Waiting for both builds</p><p id="detail"></p></header>
+<div id="views">
+<section><h2>Previous build</h2><img id="previous" alt="Previous build" hidden><p id="previousNote"></p>
+<div id="previousInput" hidden><input aria-label="Previous build test text" placeholder="Click a field, then type test text and press Enter"></div></section>
+<section><h2>Current build</h2><img id="current" alt="Current build" hidden><p id="currentNote"></p>
+<div id="currentInput" hidden><input aria-label="Current build test text" placeholder="Click a field, then type test text and press Enter"></div></section>
+</div>
+<footer id="actions" hidden>
+<button class="primary" data-action="confirmed">Confirm issue</button>
+<button data-action="expected">Expected change</button>
+<button data-action="pending">Unsure</button>
+<button id="manual" data-action="manual">Test manually</button>
+<p id="hint"></p>
+</footer>
+<script>
+const byId = id => document.getElementById(id);
+const token = "__TOKEN__";
+let current = {}, busy = false;
+async function send(action, payload = {}) {
+  if (busy || !current.paused) return;
+  busy = true;
+  try {
+    const reply = await fetch('/decision', {method:'POST', headers:{'Content-Type':'application/json','X-Testify':token},
+      body:JSON.stringify({action, step:current.id, ...payload})});
+    if (!reply.ok) byId('hint').textContent = 'Wait for the current action to finish and try again.';
+  } catch { byId('state').textContent = 'Disconnected'; }
+  finally { busy = false; }
+}
+for (const button of document.querySelectorAll('button[data-action]')) {
+  button.onclick = () => send(button.dataset.action);
+}
+for (const side of ['previous','current']) {
+  const image = byId(side);
+  image.onclick = event => {
+    if (!current.manual) return;
+    const box = image.getBoundingClientRect();
+    send('click', {side, frame:current.frames[side], x:(event.clientX-box.left)/box.width, y:(event.clientY-box.top)/box.height});
+  };
+  const field = byId(side+'Input').querySelector('input');
+  field.onkeydown = event => {
+    if (event.key === 'Enter' && field.value) {
+      send('type', {side, frame:current.frames[side], text:field.value});
+      field.value = '';
+    }
+  };
+}
+async function update() {
+  try {
+    current = await (await fetch('/state', {cache:'no-store'})).json();
+    byId('state').textContent = current.done ? 'Finished' : current.paused ? 'Review needed' : 'Running';
+    byId('step').textContent = current.step;
+    byId('detail').textContent = current.detail;
+    byId('actions').hidden = !current.paused;
+    byId('manual').hidden = current.manual;
+    byId('views').classList.toggle('manual', current.manual);
+    for (const side of ['previous','current']) {
+      const image = byId(side);
+      image.hidden = !current.frames[side];
+      if (!image.hidden && image.dataset.frame !== String(current.frames[side])) {
+        image.dataset.frame = current.frames[side];
+        image.src = '/'+side+'?v='+image.dataset.frame;
+      }
+      byId(side+'Note').textContent = current.notes[side] || '';
+      byId(side+'Input').hidden = !current.manual;
+    }
+    byId('hint').textContent = current.manual
+      ? 'Click either view to test it. Use synthetic text only. The original comparison is saved and automation ends after your decision.'
+      : 'Compare the two views. Manual testing ends the automated run after this decision.';
+    if (!current.done) setTimeout(update, 180);
+  } catch { byId('state').textContent = 'Disconnected'; }
+}
+update();
+</script>
+</html>

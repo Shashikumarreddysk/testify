@@ -157,6 +157,12 @@ def human_gate(step, page, side, synthetic):
 
 
 def execute(browser, folder, env, journey, side, synthetic, view=None):
+    return [row for _, row in checkpoints(browser, folder, env, journey, side, synthetic, view)]
+
+
+def checkpoints(browser, folder, env, journey, side, synthetic, view=None):
+    """Yield the active page and recorded step before continuing the journey."""
+
     folder.mkdir()
     origin = env["url"]
     context = browser.new_context(viewport={"width": 900, "height": 600}, locale="en-US",
@@ -206,10 +212,16 @@ def execute(browser, folder, env, journey, side, synthetic, view=None):
             if blocked or start >= deadline:
                 row["reason"] = "Previous action blocked or time budget reached"
                 write(folder / "run.json", records)
+                paused = time.monotonic()
+                yield page, row
+                deadline += time.monotonic() - paused
                 continue
             if expected == "NOT_APPLICABLE":
                 row["status"] = expected
                 write(folder / "run.json", records)
+                paused = time.monotonic()
+                yield page, row
+                deadline += time.monotonic() - paused
                 continue
             if view and ("human_fields" in step or "permission" in step or dialogs):
                 view.pause("Waiting for human input")
@@ -221,6 +233,9 @@ def execute(browser, folder, env, journey, side, synthetic, view=None):
                 row["human_action"] = True
                 blocked = True
                 write(folder / "run.json", records)
+                paused = time.monotonic()
+                yield page, row
+                deadline += time.monotonic() - paused
                 continue
             if view:
                 view.capture(page, step["intent"])
@@ -267,6 +282,9 @@ def execute(browser, folder, env, journey, side, synthetic, view=None):
                 ask(row["reason"])
                 blocked = True
                 write(folder / "run.json", records)
+                paused = time.monotonic()
+                yield page, row
+                deadline += time.monotonic() - paused
                 continue
             if "read" in step and row["status"] != "BLOCKED":
                 check = step["read"]
@@ -293,7 +311,9 @@ def execute(browser, folder, env, journey, side, synthetic, view=None):
                     raise RuntimeError("Demo navigation failed")
                 page.goto(origin + navigation["entry"])
                 expect(page.locator("body")).to_contain_text(expected, timeout=2500)
-        return records
+            paused = time.monotonic()
+            yield page, row
+            deadline += time.monotonic() - paused
     finally:
         if synthetic:
             context.tracing.stop(path=folder / "trace.zip")

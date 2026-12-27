@@ -35,7 +35,37 @@ def classify(base, head, differences, approved=False):
     return "EQUIVALENT"
 
 
-def compare(folder, journey, synthetic):
+def compare_step(folder, step, base, head):
+    sides = ("previous", "current")
+    key = step["id"]
+    if key != base["id"] or key != head["id"]:
+        raise ValueError("Misaligned steps")
+    differences = [name for name in ("network", "api", "read", "errors", "reason")
+                   if base.get(name) != head.get(name)]
+    evidence = []
+    visual = {}
+    if "after" in base and "after" in head:
+        for name in ("text", "route", "controls"):
+            if base["after"][name] != head["after"][name]:
+                differences.append(name)
+        for phase in ("before", "after"):
+            paths = [folder / side / row[phase]["screenshot"] for side, row in zip(sides, (base, head))]
+            evidence.extend(path.relative_to(folder).as_posix() for path in paths)
+            delta = pixels(*paths, folder / f"{key}-{phase}-diff.png")
+            visual[phase] = delta
+            if not delta["comparable"] or delta["pixels"]:
+                differences.append(phase + "_image")
+    verdict = classify(base, head, differences, step.get("approved_change") is True)
+    finding = {"step_id": key, "base_status": base["status"], "head_status": head["status"],
+               "classification": verdict, "differences": differences, "visual": visual,
+               "evidence_refs": evidence, "requirement_refs": step["requirement_refs"],
+               "basis": "OBSERVED" if evidence else "INFERRED",
+               "severity": step.get("severity", "HIGH" if "read" in differences else "REVIEW"),
+               "review_required": verdict not in ("EQUIVALENT", "EXPECTED")}
+    return finding
+
+
+def compare(folder, journey, synthetic, *, findings=None):
     sides = ("previous", "current")
     records = [read(folder / side / "run.json") for side in sides]
     if synthetic:
@@ -43,34 +73,9 @@ def compare(folder, journey, synthetic):
             with ZipFile(folder / side / "trace.zip") as trace:
                 if not trace.namelist() or trace.testzip():
                     raise ValueError("Unreadable trace")
-    findings = []
-    for step, base, head in zip(journey["steps"], *records, strict=True):
-        key = step["id"]
-        if key != base["id"] or key != head["id"]:
-            raise ValueError("Misaligned steps")
-        differences = [name for name in ("network", "api", "read", "errors", "reason")
-                       if base.get(name) != head.get(name)]
-        evidence = []
-        visual = {}
-        if "after" in base and "after" in head:
-            for name in ("text", "route", "controls"):
-                if base["after"][name] != head["after"][name]:
-                    differences.append(name)
-            for phase in ("before", "after"):
-                paths = [folder / side / row[phase]["screenshot"] for side, row in zip(sides, (base, head))]
-                evidence.extend(path.relative_to(folder).as_posix() for path in paths)
-                delta = pixels(*paths, folder / f"{key}-{phase}-diff.png")
-                visual[phase] = delta
-                if not delta["comparable"] or delta["pixels"]:
-                    differences.append(phase + "_image")
-        verdict = classify(base, head, differences, step.get("approved_change") is True)
-        finding = {"step_id": key, "base_status": base["status"], "head_status": head["status"],
-                   "classification": verdict, "differences": differences, "visual": visual,
-                   "evidence_refs": evidence, "requirement_refs": step["requirement_refs"],
-                   "basis": "OBSERVED" if evidence else "INFERRED",
-                   "severity": step.get("severity", "HIGH" if "read" in differences else "REVIEW"),
-                   "review_required": verdict not in ("EQUIVALENT", "EXPECTED")}
-        findings.append(finding)
+    if findings is None:
+        findings = [compare_step(folder, step, base, head)
+                    for step, base, head in zip(journey["steps"], *records, strict=True)]
     if journey.get("navigation"):
         paths = {}
         for side in sides:

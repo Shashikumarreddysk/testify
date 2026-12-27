@@ -72,9 +72,14 @@ def report(folder, journey, destination=None):
     doc.add_heading("Demo issues" if synthetic else "QA issues", 0)
     path = []
     count = 0
+    expected_changes = []
     for step, result, row in zip(journey["steps"], findings, current, strict=True):
         path.append(step.get("path_label", step["intent"]))
-        if result["head_status"] != "FAIL":
+        decision = result.get("review")
+        if decision == "expected":
+            expected_changes.append(step["intent"])
+            continue
+        if result["head_status"] != "FAIL" and decision not in ("confirmed", "pending"):
             continue
         count += 1
         heading = doc.add_heading(step.get("issue_title", step["intent"]), 1)
@@ -83,12 +88,28 @@ def report(folder, journey, destination=None):
         doc.add_paragraph(" → ".join(path))
         if step.get("instruction"):
             doc.add_paragraph(step["instruction"])
-        doc.add_paragraph(describe(step, row))
+        if decision:
+            doc.add_paragraph("Confirmed by reviewer" if decision == "confirmed" else "Awaiting verification")
+        if row.get("status") == "PASS" and result.get("review_reason"):
+            doc.add_paragraph(result["review_reason"])
+        else:
+            doc.add_paragraph(describe(step, row))
         screenshot = (folder / "current" / row["after"]["screenshot"]).resolve()
         if not screenshot.is_relative_to((folder / "current").resolve()):
             raise ValueError("Invalid screenshot path")
+        if decision:
+            previous = folder / "previous" / row["after"]["screenshot"]
+            if previous.is_file():
+                table = doc.add_table(rows=1, cols=2)
+                for cell, label, image in zip(table.rows[0].cells, ("Previous build", "Current build"),
+                                              (previous, screenshot)):
+                    cell.paragraphs[0].add_run(label)
+                    cell.add_paragraph().add_run().add_picture(str(image), width=Inches(2.95))
+                continue
         doc.add_picture(str(screenshot), width=Inches(6))
-    if not count and all(item["head_status"] == "PASS" for item in findings):
+    for intent in expected_changes:
+        doc.add_paragraph(f"Reviewer marked {intent} as an expected change.")
+    if not count and not expected_changes and all(item["head_status"] == "PASS" for item in findings):
         doc.add_paragraph("No issues were found in the checks that ran.")
     if any(item.get("base_status") == "BLOCKED" for item in findings):
         previous = read(folder / "previous/run.json")
@@ -101,6 +122,8 @@ def report(folder, journey, destination=None):
             if reason and not reason.startswith("Previous action blocked") and reason not in notices:
                 doc.add_paragraph(reason)
                 notices.add(reason)
+    if any(item.get("manual") for item in findings):
+        doc.add_paragraph("The screenshots show the original comparison before manual testing.")
     if any(item["head_status"] == "NOT_APPLICABLE" for item in findings):
         doc.add_paragraph("Steps marked as not applicable were skipped.")
     if any(result.get(side) in ("BLOCKED", "UNKNOWN") for result in findings

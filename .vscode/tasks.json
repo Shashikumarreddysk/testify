@@ -58,6 +58,26 @@
         "reveal": "always",
         "panel": "dedicated"
       }
+    },
+    {
+      "label": "Testify: Compare builds and pause for review",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "-m",
+        "qa_engine.cli",
+        "demo",
+        "--review",
+        "--controls",
+        "1",
+        "--output",
+        "${input:reviewFolder}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      }
     }
   ],
   "inputs": [
@@ -82,6 +102,12 @@
       "type": "promptString",
       "description": "New demo folder",
       "default": "evidence/watch-demo"
+    },
+    {
+      "id": "reviewFolder",
+      "type": "promptString",
+      "description": "New report folder",
+      "default": "evidence/review-demo"
     }
   ]
 }

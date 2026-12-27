@@ -122,18 +122,24 @@ def run_case(args):
     journey["source_refs"] = [ref for change in plan["changes"] for ref in change["source_refs"]]
     journey["surfaces"] = plan["surfaces"]
     journey["gaps"] = plan["gaps"]
-    result = run_reviewed(root, journey, builds, args.chromium, args.keep_evidence, args.watch)
+    result = run_reviewed(root, journey, builds, args.chromium, args.keep_evidence, args.watch, args.review)
     print(root / "issues.docx")
     if args.brief:
         print(json.dumps(review_summary(result, compact=True), separators=(",", ":")))
-    if any(row["classification"] in ("UNRESOLVED", "NOT_COMPARABLE") for row in result):
+    if any(row["classification"] in ("UNRESOLVED", "NOT_COMPARABLE") or row.get("review") == "pending"
+           for row in result):
         return 1
+    if any(row.get("review") == "confirmed" for row in result):
+        return 3
     return 3 if any("FAIL" in (row["base_status"], row["head_status"]) for row in result) else 0
 
 
 def review_summary(findings, *, compact=False):
     safe = [{k: row[k] for k in ("step_id", "base_status", "head_status", "classification",
                                   "differences", "review_required")} for row in findings]
+    for item, row in zip(safe, findings):
+        if "review" in row:
+            item["review"] = row["review"]
     if not compact:
         return {"findings": safe, "review": "PENDING"}
     selected = [row for row in safe if row["review_required"]
@@ -182,7 +188,9 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("--chromium")
         if name in ("run", "demo"):
-            command.add_argument("--watch", action="store_true", help="Show the live test in VS Code")
+            display = command.add_mutually_exclusive_group()
+            display.add_argument("--watch", action="store_true", help="Show the live test in VS Code")
+            display.add_argument("--review", action="store_true", help="Pause for local review of differences")
             command.add_argument("--keep-evidence", action="store_true", help="Keep detailed debugging files")
         if name == "run":
             command.add_argument("--run", type=Path, required=True)
@@ -219,7 +227,7 @@ def main():
         elif args.command == "preview":
             preview()
         elif args.command == "demo":
-            demo(args.output, args.chromium, args.controls, args.keep_evidence, args.watch)
+            demo(args.output, args.chromium, args.controls, args.keep_evidence, args.watch, args.review)
             print(args.output / "issues.docx")
         elif args.command == "install":
             install(args)

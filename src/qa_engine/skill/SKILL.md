@@ -30,7 +30,11 @@ scope before running it. Preserve unexpected differences and coverage gaps.
 
 Give the user a short Word report with failed checks, reproduction paths,
 explanations and relevant screenshots. Do not present guesses as defects.
-Use --watch for the live view and --keep-evidence only when requested.
+For user verification use --review for paired runs. Tell the user to open
+Testify | Compare builds. Wait on the local process for its decision without
+repeated model calls or screenshot uploads. If the tool has a short timeout,
+use a VS Code task. A pending review is not approval. Use --watch for the
+single live view and --keep-evidence only when requested.
 For a known destination, start with inspect URL --focus NAME. Broaden the
 inspection if the match is missing or ambiguous. For source lookup use a
 bounded query and check the omitted count. Keep logs, traces and successful
