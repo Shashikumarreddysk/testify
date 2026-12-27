@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -13,6 +13,7 @@ from qa_engine.demo import journey
 from qa_engine.executor import validate, human_gate, observe
 from qa_engine.report import report
 from qa_engine.handoff import ask
+from qa_engine.live import LiveView
 from docx import Document
 
 
@@ -199,3 +200,29 @@ class EdgeCases(unittest.TestCase):
             content = [p.text for p in Document(report(root, plan)).paragraphs]
             self.assertIn("Edit control missing", content)
             self.assertNotIn("No issues were found in the checks that ran.", content)
+
+
+class LivePreview(unittest.TestCase):
+    def test_login_screen_is_not_captured(self):
+        page = Mock()
+        view = LiveView()
+        view.image = b"old frame"
+        with patch("qa_engine.live.sensitive_fields", return_value=["Password"]):
+            view.capture(page, "Login")
+        page.screenshot.assert_not_called()
+        self.assertFalse(view.image)
+        self.assertIsNone(view.state["pointer"])
+
+    def test_typing_is_observable(self):
+        page = Mock(viewport_size={"width": 900, "height": 600})
+        page.screenshot.return_value = b"image"
+        page.locator.return_value.first.is_visible.return_value = False
+        target = Mock()
+        target.bounding_box.return_value = {"x": 20, "y": 20, "width": 140, "height": 20}
+        view = LiveView()
+        with patch("qa_engine.live.sensitive_fields", return_value=[]):
+            view.type(page, target, "abc", "Search tasks")
+        self.assertEqual([args.args[0] for args in target.press_sequentially.call_args_list], list("abc"))
+        page.mouse.move.assert_called_once_with(90, 30, steps=14)
+        self.assertEqual(view.state["pointer"], [10, 5])
+        self.assertGreaterEqual(view.revision, 3)

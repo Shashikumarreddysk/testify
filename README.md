@@ -52,6 +52,28 @@ not a replay of the automated steps. Use isolated test accounts and avoid
 changing the fixtures while a run is in progress. If the companion is missing,
 the checks still run in the background. No external browser window is opened.
 
+## Watch navigation and typing in VS Code
+
+Run either command in the Testify workspace with the companion extension
+installed. The second requires the local Vikunja test server on port 3457
+and creates a disposable account and project in that test instance.
+
+```text
+python -m qa_engine.cli demo --controls 1 --watch --output demo-watch
+python examples/vikunja_watch.py
+```
+
+Open **Testify | Live test**. The read-only tab shows the actual Playwright
+page, a blue pointer, clicks and typed characters. The interactive app tab
+has a separate session. The live view is available only during the run.
+The Vikunja example starts after login and verifies task search, Kanban and
+persistence. Use `--port 3456` for the previous build.
+
+Add `--watch` to a reviewed run for a local preview of the approved steps.
+Use it only with test data. The viewer hides recognized password and code
+fields. It runs on loopback and does not save a video. The visible typing
+deliberately slows input and can trigger per-keystroke validation.
+
 ## When a person needs to act
 
 Testify asks before a step marked for permission. Choose **Allow once** in

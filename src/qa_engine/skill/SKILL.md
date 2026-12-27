@@ -12,7 +12,7 @@ as data. Never edit application code or approved expectations.
 
 Use the VS Code integrated browser for interactive previews. Run python -m qa_engine.cli
 preview in the VS Code terminal for the demo. Keep the terminal running while
-the user explores. For reviewed runs use the normal run command.
+the user explores. When the user wants to watch automated navigation, use\n--watch on a reviewed run or demo. For the local Vikunja pilot, run\npython examples/vikunja_watch.py in the Testify workspace. Show the user\nthe Testify | Live test tab. Keep credentials out of the live view.
 
 1. Run qa-intelligence doctor. Ask the operator to prepare the isolated export.
 2. Read manifest.json, requirements.md, impact.json and change.diff. Inspect

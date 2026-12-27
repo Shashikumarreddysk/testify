@@ -10,7 +10,7 @@ from .contracts import write
 from .executor import locator
 
 
-def discover(page, origin, entry, target, allowed, folder, depth=3):
+def discover(page, origin, entry, target, allowed, folder, depth=3, view=None):
     """Replay approved prefixes from the same entry and preserve failed paths."""
 
 
@@ -29,7 +29,10 @@ def discover(page, origin, entry, target, allowed, folder, depth=3):
             page.goto(origin + entry, timeout=2500)
             for item in path:
                 actions += 1
-                locator(page, item).click(timeout=1500)
+                if view:
+                    view.click(page, locator(page, item), "Exploring " + item.split(":", 1)[1])
+                else:
+                    locator(page, item).click(timeout=1500)
             if not page.url.startswith(origin + "/"):
                 raise ValueError("Origin changed")
             if path:

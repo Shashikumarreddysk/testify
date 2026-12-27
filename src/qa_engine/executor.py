@@ -93,12 +93,19 @@ def locator(page, spec):
     return page.get_by_role(kind, name=name, exact=True)
 
 
-def act(page, action):
+def act(page, action, view=None):
     if action == ["reload"]:
         page.reload()
         return
     kind, spec, *values = action
     target = locator(page, spec)
+    if view and kind in ("click", "fill"):
+        label = spec.split(":", 1)[1]
+        if kind == "fill":
+            view.type(page, target, values[0], "Typing in " + label)
+        else:
+            view.click(page, target, "Clicking " + label)
+        return
     if kind == "verify":
         try:
             expect(target).to_be_visible(timeout=2500)
@@ -149,7 +156,7 @@ def human_gate(step, page, side, synthetic):
     return None
 
 
-def execute(browser, folder, env, journey, side, synthetic):
+def execute(browser, folder, env, journey, side, synthetic, view=None):
     folder.mkdir()
     origin = env["url"]
     context = browser.new_context(viewport={"width": 900, "height": 600}, locale="en-US",
@@ -204,6 +211,8 @@ def execute(browser, folder, env, journey, side, synthetic):
                 row["status"] = expected
                 write(folder / "run.json", records)
                 continue
+            if view and ("human_fields" in step or "permission" in step or dialogs):
+                view.pause("Waiting for human input")
             reason = dialogs[0] if dialogs else human_gate(step, page, side, synthetic)
             if dialogs:
                 ask(reason)
@@ -213,6 +222,8 @@ def execute(browser, folder, env, journey, side, synthetic):
                 blocked = True
                 write(folder / "run.json", records)
                 continue
+            if view:
+                view.capture(page, step["intent"])
             errors.clear()
             network.clear()
             row["before"] = capture(page, folder, key + "-before")
@@ -223,13 +234,13 @@ def execute(browser, folder, env, journey, side, synthetic):
                     with page.expect_response(lambda r: r.url == origin + api["path"]
                                               and r.request.method == api["method"]) as pending:
                         for action in actions:
-                            act(page, action)
+                            act(page, action, view)
                             if dialogs:
                                 break
                     row["api"] = observe(pending.value, api)
                 else:
                     for action in actions:
-                        act(page, action)
+                        act(page, action, view)
                         if dialogs:
                             break
                 if expected != "UNKNOWN" and not dialogs:
@@ -248,6 +259,8 @@ def execute(browser, folder, env, journey, side, synthetic):
             if not page.url.startswith(origin + "/"):
                 raise ValueError("The browser left the approved origin")
             if fields or dialogs:
+                if view:
+                    view.pause("Waiting for human input")
                 row["status"] = "BLOCKED"
                 row["human_action"] = True
                 row["reason"] = dialogs[0] if dialogs else manual_message(side, fields)
@@ -258,6 +271,8 @@ def execute(browser, folder, env, journey, side, synthetic):
             if "read" in step and row["status"] != "BLOCKED":
                 check = step["read"]
                 row["read"] = observe(context.request.get(origin + check["path"], timeout=2500, max_redirects=0), check)
+            if view:
+                view.capture(page, step["intent"])
             row["after"] = capture(page, folder, key + "-after")
             row["errors"] = list(errors)
             row["network"] = list(network)
@@ -273,7 +288,7 @@ def execute(browser, folder, env, journey, side, synthetic):
             if navigation and key == navigation["after_step"] and row["status"] == "PASS":
                 from .navigation import discover
                 result = discover(page, origin, navigation["entry"], navigation["target"],
-                                  navigation["allowed"], folder)
+                                  navigation["allowed"], folder, view=view)
                 if not result["reached"] and synthetic:
                     raise RuntimeError("Demo navigation failed")
                 page.goto(origin + navigation["entry"])

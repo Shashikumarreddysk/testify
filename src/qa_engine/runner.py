@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -5,6 +6,7 @@ from playwright.sync_api import sync_playwright
 
 from .comparison import compare
 from .report import report
+from .live import live_view
 from .vscode_tabs import open_tabs
 from tempfile import TemporaryDirectory
 from .contracts import write
@@ -58,7 +60,7 @@ def verify(p, builds, plan):
             raise ValueError("Unequal logical conditions")
 
 
-def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=None):
+def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=None, watch=False):
     validate(plan)
     folder.mkdir(parents=True)
     manifest = {"builds": builds, "state": "PREPARING", "synthetic": synthetic}
@@ -67,14 +69,18 @@ def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=Non
     try:
         with sync_playwright() as p:
             verify(p, builds, plan)
-            if not synthetic:
+            if not synthetic and not watch:
                 open_tabs(builds)
             browser = launch(p, chromium)
             manifest.update(state="RUNNING", browser=browser.version)
             write(folder / "manifest.json", manifest)
             try:
-                for name, env, side in zip(("previous", "current"), builds, ("base", "head")):
-                    execute(browser, folder / name, env, plan, side, synthetic)
+                preview = live_view(builds[0]["url"]) if watch else nullcontext()
+                with preview as view:
+                    for name, env, side in zip(("previous", "current"), builds, ("base", "head")):
+                        if view:
+                            view.pause("Starting the " + name + " build")
+                        execute(browser, folder / name, env, plan, side, synthetic, view)
             finally:
                 browser.close()
         manifest["state"] = "COMPARING"
@@ -108,26 +114,26 @@ def preview():
             pass
 
 
-def run_reviewed(root, plan, builds, chromium=None, keep_evidence=False):
+def run_reviewed(root, plan, builds, chromium=None, keep_evidence=False, watch=False):
     document = root / "issues.docx"
     if document.exists():
         raise ValueError("Choose a fresh case folder to preserve the existing report")
     if keep_evidence:
-        return paired(root / "changed-build", plan, builds, chromium, document=document)
+        return paired(root / "changed-build", plan, builds, chromium, document=document, watch=watch)
     with TemporaryDirectory() as tmp:
-        return paired(Path(tmp) / "changed-build", plan, builds, chromium, document=document)
+        return paired(Path(tmp) / "changed-build", plan, builds, chromium, document=document, watch=watch)
 
 
-def demo(root, chromium=None, controls=3, keep_evidence=False):
+def demo(root, chromium=None, controls=3, keep_evidence=False, watch=False):
     root.mkdir(parents=True)
     if keep_evidence:
-        _demo(root / "details", root / "issues.docx", chromium, controls)
+        _demo(root / "details", root / "issues.docx", chromium, controls, watch)
     else:
         with TemporaryDirectory() as tmp:
-            _demo(Path(tmp) / "details", root / "issues.docx", chromium, controls)
+            _demo(Path(tmp) / "details", root / "issues.docx", chromium, controls, watch)
 
 
-def _demo(root, document, chromium, controls):
+def _demo(root, document, chromium, controls, watch):
     if not 1 <= controls <= 20:
         raise ValueError("Choose 1 to 20 controls")
     root.mkdir(parents=True)
@@ -138,7 +144,7 @@ def _demo(root, document, chromium, controls):
         if any(item["classification"] != "EQUIVALENT" or item["base_status"] != "PASS" for item in result):
             raise RuntimeError(f"Control failed in {name}")
     with server() as base, server(broken=True) as head:
-        result = paired(root / "changed-build", journey(), [base, head], chromium, True, document=document)
+        result = paired(root / "changed-build", journey(), [base, head], chromium, True, document=document, watch=watch)
     passed = [item["classification"] for item in result] == ["EQUIVALENT"] * 5 + ["REGRESSION"]
     write(root / "summary.json", {"controls": controls, "seeded_regression_detected": passed})
     if not passed:
