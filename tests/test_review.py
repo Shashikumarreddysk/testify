@@ -9,10 +9,18 @@ from PIL import Image
 from qa_engine.contracts import write, read
 from qa_engine.demo import journey
 from qa_engine.report import report
-from qa_engine.review import Review, review_reason
+from qa_engine.review import Review, review_reason, page_address
 
 
 class ReviewTests(unittest.TestCase):
+    def test_exact_page_addresses(self):
+        origin = "http://127.0.0.1:3456"
+        target = origin + "/projects/5?filter=done%20false#list"
+        self.assertEqual(page_address(target, origin), target)
+        for path in ("/auth?access_token=private", "/login#code=private", "/?password=private"):
+            self.assertIsNone(page_address(origin + path, origin))
+        self.assertIsNone(page_address("https://other.example/projects", origin))
+
     def test_review_only_for_relevant_differences(self):
         for verdict in ("EQUIVALENT", "EXPECTED", "UNRESOLVED", "NOT_COMPARABLE"):
             self.assertIsNone(review_reason({"classification": verdict}, {}, {}))

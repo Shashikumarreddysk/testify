@@ -7,6 +7,7 @@ from queue import Empty, Full, Queue
 from secrets import token_urlsafe
 from threading import Thread
 from time import monotonic, sleep
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import Error
 
@@ -49,13 +50,29 @@ def review_reason(finding, previous, current):
     return "UI · Compare the visible text, controls and layout."
 
 
+def page_address(url, approved):
+    """Keep the actual route, query and SPA fragment within the approved build."""
+    parts = urlsplit(url)
+    if (parts.scheme not in ("http", "https") or parts.username is not None
+            or f"{parts.scheme}://{parts.netloc}".lower() != approved.lower()):
+        return None
+    keys = [key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)]
+    if any(key in ("code", "password", "otp", "key", "session", "signature", "secret")
+           or "token" in key for key in keys):
+        return None
+    if any(key in parts.fragment.lower() for key in ("token=", "password=", "code=", "session=")):
+        return None
+    return url
+
+
 class Review:
-    def __init__(self):
+    def __init__(self, builds=()):
+        self.origins = {side: build["url"] for side, build in zip(SIDES, builds)}
         self.token = token_urlsafe(32)
         self.queue = Queue(maxsize=1)
         self.images = {}
         self.state = {"id": "", "step": "", "detail": "", "paused": False, "manual": False,
-                      "frames": {}, "notes": {}, "done": False}
+                      "frames": {}, "notes": {}, "urls": {}, "done": False}
         self.sequence = 0
 
     def image(self, side, data):
@@ -63,12 +80,13 @@ class Review:
         self.images[side] = data
         self.state["frames"][side] = self.sequence
 
-    def show(self, folder, step, rows, reason):
+    def show(self, folder, step, rows, reason, pages):
         self.state.update(id=step["id"], step=step["intent"], detail=reason or "Checking both builds",
-                          paused=False, manual=False, notes={}, frames={})
+                          paused=False, manual=False, notes={}, frames={}, urls={})
         self.images.clear()
-        for side, row in zip(SIDES, rows):
+        for side, row, page in zip(SIDES, rows, pages):
             if "after" in row:
+                self.state["urls"][side] = page_address(page.url, self.origins[side])
                 self.image(side, (folder / side / row["after"]["screenshot"]).read_bytes())
             self.state["notes"][side] = row["status"] + " · Expected " + row["expected"]
 
@@ -104,10 +122,12 @@ class Review:
             target.fill(value)
         page.wait_for_timeout(200)
         if sensitive_fields(page):
+            self.state["urls"].pop(side, None)
             self.images.pop(side, None)
             self.state["frames"].pop(side, None)
             self.state["detail"] = "Sign-in fields are hidden. Complete them separately."
         else:
+            self.state["urls"][side] = page_address(page.url, self.origins[side])
             self.image(side, page.screenshot(timeout=2500))
 
     def wait(self, pages, reason, timeout=300):
@@ -141,7 +161,7 @@ class Review:
 
 @contextmanager
 def review_window(builds):
-    review = Review()
+    review = Review(builds)
     html = files("qa_engine").joinpath("review.html").read_text(encoding="utf-8")
     html = html.replace("__TOKEN__", review.token).encode()
 
@@ -173,14 +193,27 @@ def review_window(builds):
                 self.send_error(404)
 
         def do_POST(self):
-            if (self.path != "/decision" or self.headers.get("Host") != host
+            if (self.path not in ("/decision", "/open") or self.headers.get("Host") != host
                     or self.headers.get("Origin") != url or self.headers.get("X-Testify") != review.token):
                 return self.send_error(403)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 1024:
+                if not 0 < size <= (8192 if self.path == "/open" else 1024):
                     raise ValueError()
                 event = json.loads(self.rfile.read(size))
+                if self.path == "/open":
+                    if not isinstance(event, dict) or event.get("step") != review.state["id"]:
+                        return self.send_error(409)
+                    sides = event.get("sides")
+                    if sides not in (["previous"], ["current"], list(SIDES)):
+                        return self.send_error(400)
+                    urls = [review.state["urls"].get(side) for side in sides]
+                    if not all(urls) or urls != event.get("urls"):
+                        return self.send_error(409)
+                    payload = {"kind": "review-pages", "pages": [
+                        {"origin": review.origins[side], "url": url} for side, url in zip(sides, urls)]}
+                    status = request_editor(payload, 5) if in_vscode() else None
+                    return self.send_data(b"opened" if status == "opened" else b"fallback", "text/plain")
                 if not isinstance(event, dict) or event.get("action") not in (*DECISIONS, "manual", "click", "type"):
                     raise ValueError()
                 if not review.state["paused"] or event.get("step") != review.state["id"]:
@@ -224,7 +257,7 @@ def review_pair(browser, folder, plan, builds, synthetic):
             finding = compare_step(folder, step, *rows)
             findings.append(finding)
             reason = review_reason(finding, *rows)
-            review.show(folder, step, rows, reason)
+            review.show(folder, step, rows, reason, pages)
             if reason:
                 finding["review_reason"] = reason
                 finding["review"] = review.wait(pages, reason)

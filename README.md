@@ -73,7 +73,7 @@ Install the local companion extension once from the checkout.
 
 ```text
 python vscode/package_extension.py
-code --install-extension build/testify-tabs-0.1.3.vsix
+code --install-extension build/testify-tabs-0.1.4.vsix
 ```
 
 Choose **Testify: Preview Demo in Browser Tabs** in the Command Palette or
@@ -126,6 +126,12 @@ sessions side by side after each step. The runner pauses at a failed check
 or unexpected visual or functional change. Matched and pre-approved checks
 continue automatically. Small image-only shifts below 0.1% of the viewport
 do not trigger a pause. The raw comparison remains available for review.
+
+Each build shows the exact page address at the current checkpoint, including
+its path, search parameters and fragment. Click a link, use **Copy**, or
+select **Open both** for separate interactive tabs. The tabs use the browser's
+own session. Sign in again if needed. The panel hides sensitive addresses
+and links outside the approved build. Demo addresses work while the demo runs.
 
 The local panel and VS Code notification identify the step and the type of
 difference. Choose **Confirm issue**, **Expected change** or **Unsure**.

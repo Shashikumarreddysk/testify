@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from threading import Thread
+from urllib.parse import urlsplit
 
 HTML = """<!doctype html><meta charset="utf-8">
 <style>body{font:18px sans-serif;margin:40px}button,a,input{font:inherit;margin:8px}</style>
@@ -67,7 +68,7 @@ def server(broken=False):
                 self.send(identity)
             elif self.path == "/api/profile":
                 self.send(store)
-            elif self.path in ("/", "/profile"):
+            elif urlsplit(self.path).path in ("/", "/profile"):
                 title = "Current build" if broken else "Previous build"
                 self.send(HTML.replace("<main>", f"<title>{title}</title><main>"))
             else:

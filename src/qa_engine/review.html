@@ -14,14 +14,22 @@ img[hidden],button[hidden],div[hidden],footer[hidden]{display:none}
 button:disabled{opacity:.6;cursor:default}button.primary{background:#164c9c;color:white;border-color:#164c9c}
 footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#hint{flex-basis:100%;color:#354e68}
 input{width:100%;padding:9px;border:1px solid #a8b8cb;border-radius:6px;margin-top:10px;font:inherit}
+.address{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.address a{flex:1 1 180px;overflow-wrap:anywhere;color:#164c9c;font-size:14px}
+.address button{padding:5px 9px;font-size:13px}
+#openBoth{float:right;margin-right:14px;padding:6px 12px}
 #step{font-weight:600}#detail{overflow-wrap:anywhere;color:#354e68}
 @media(max-width:650px){body{padding:8px}section{padding:8px}#views{gap:5px}}
 </style>
-<header><span id="state">Running</span><h1>Testify</h1><p id="step">Waiting for both builds</p><p id="detail"></p></header>
+<header><span id="state">Running</span><button id="openBoth" disabled>Open both</button><h1>Testify</h1><p id="step">Waiting for both builds</p><p id="detail"></p><p id="feedback" role="status"></p></header>
 <div id="views">
-<section><h2>Previous build</h2><img id="previous" alt="Previous build" hidden><p id="previousNote"></p>
+<section><h2>Previous build</h2><div class="address"><a id="previousUrl" target="_blank" rel="noopener noreferrer"></a>
+<button id="previousCopy" aria-label="Copy previous URL" disabled>Copy</button></div>
+<img id="previous" alt="Previous build" hidden><p id="previousNote"></p>
 <div id="previousInput" hidden><input aria-label="Previous build test text" placeholder="Click a field, then type test text and press Enter"></div></section>
-<section><h2>Current build</h2><img id="current" alt="Current build" hidden><p id="currentNote"></p>
+<section><h2>Current build</h2><div class="address"><a id="currentUrl" target="_blank" rel="noopener noreferrer"></a>
+<button id="currentCopy" aria-label="Copy current URL" disabled>Copy</button></div>
+<img id="current" alt="Current build" hidden><p id="currentNote"></p>
 <div id="currentInput" hidden><input aria-label="Current build test text" placeholder="Click a field, then type test text and press Enter"></div></section>
 </div>
 <footer id="actions" hidden>
@@ -35,6 +43,26 @@ input{width:100%;padding:9px;border:1px solid #a8b8cb;border-radius:6px;margin-t
 const byId = id => document.getElementById(id);
 const token = "__TOKEN__";
 let current = {}, busy = false;
+const sides = ['previous','current'];
+async function openPages(selection) {
+  const urls = selection.map(side => current.urls[side]);
+  if (urls.some(url => !url)) return;
+  try {
+    const response = await fetch('/open', {method:'POST',
+      headers:{'Content-Type':'application/json','X-Testify':token},
+      body:JSON.stringify({step:current.id, sides:selection, urls})});
+    if (!response.ok) {
+      byId('feedback').textContent = 'The page changed. Select the new address.';
+      return;
+    }
+    if (await response.text() === 'opened') return;
+    for (const url of urls) window.open(url, '_blank', 'noopener,noreferrer');
+    byId('feedback').textContent = 'If a tab was blocked, open each address separately.';
+  } catch {
+    byId('feedback').textContent = 'Open the addresses directly in the browser.';
+  }
+}
+byId('openBoth').onclick = () => openPages(sides);
 async function send(action, payload = {}) {
   if (busy || !current.paused) return;
   busy = true;
@@ -49,6 +77,24 @@ for (const button of document.querySelectorAll('button[data-action]')) {
   button.onclick = () => send(button.dataset.action);
 }
 for (const side of ['previous','current']) {
+  const link = byId(side+'Url');
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    openPages([side]);
+  };
+  byId(side+'Copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(current.urls[side]);
+      byId('feedback').textContent = 'Address copied.';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      byId('feedback').textContent = 'Press Ctrl+C to copy the selected address.';
+    }
+  };
   const image = byId(side);
   image.onclick = event => {
     if (!current.manual) return;
@@ -66,6 +112,7 @@ for (const side of ['previous','current']) {
 async function update() {
   try {
     current = await (await fetch('/state', {cache:'no-store'})).json();
+    byId('openBoth').disabled = !sides.every(side => current.urls[side]);
     byId('state').textContent = current.done ? 'Finished' : current.paused ? 'Review needed' : 'Running';
     byId('step').textContent = current.step;
     byId('detail').textContent = current.detail;
@@ -73,6 +120,14 @@ async function update() {
     byId('manual').hidden = current.manual;
     byId('views').classList.toggle('manual', current.manual);
     for (const side of ['previous','current']) {
+      const link = byId(side+'Url');
+      const url = current.urls[side];
+      if (link.getAttribute('href') !== (url || null) || !link.textContent) {
+        link.textContent = url || 'Address unavailable';
+        if (url) link.href = url;
+        else link.removeAttribute('href');
+        byId(side+'Copy').disabled = !url;
+      }
       const image = byId(side);
       image.hidden = !current.frames[side];
       if (!image.hidden && image.dataset.frame !== String(current.frames[side])) {
@@ -84,7 +139,7 @@ async function update() {
     }
     byId('hint').textContent = current.manual
       ? 'Click either view to test it. Use synthetic text only. The original comparison is saved and automation ends after your decision.'
-      : 'Compare the two views. Manual testing ends the automated run after this decision.';
+      : 'Open either address to test in a separate session. Test manually takes over the paused sessions.';
     if (!current.done) setTimeout(update, 180);
   } catch { byId('state').textContent = 'Disconnected'; }
 }

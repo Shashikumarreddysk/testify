@@ -31,6 +31,22 @@ async function handleRequest(payload) {
         await openBuilds(payload, true);
         return "opened";
     }
+    if (payload.kind === "review-pages" && vscode.workspace.isTrusted) {
+        if (!Array.isArray(payload.pages) || ![1, 2].includes(payload.pages.length)) {
+            throw new Error("Select one or two builds.");
+        }
+        const urls = payload.pages.map(page => {
+            const url = new URL(page.url);
+            if (url.username || url.password || url.origin !== origin(page.origin)) {
+                throw new Error("Page is outside the approved build.");
+            }
+            return page.url;
+        });
+        for (const url of urls) {
+            await vscode.commands.executeCommand("workbench.action.browser.open", {url});
+        }
+        return "opened";
+    }
     if (payload.kind === "review" && vscode.workspace.isTrusted) {
         const url = origin(payload.url);
         if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error("Expected a local review.");
