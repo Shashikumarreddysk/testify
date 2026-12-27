@@ -1,0 +1,31 @@
+{
+  "name": "testify-tabs",
+  "displayName": "Testify Browser Tabs",
+  "description": "Open the two Testify builds in VS Code's integrated browser.",
+  "publisher": "testify-local",
+  "version": "0.1.1",
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "testify.openBuilds",
+        "title": "Testify: Open Builds in Browser Tabs"
+      },
+      {
+        "command": "testify.preview",
+        "title": "Testify: Preview Demo in Browser Tabs"
+      }
+    ]
+  }
+}

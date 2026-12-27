@@ -3,3 +3,5 @@ __pycache__/
 build/
 .venv/
 evidence/
+.testify-tabs-*.json
+.testify-tabs-*.json.result

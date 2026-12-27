@@ -68,7 +68,8 @@ def server(broken=False):
             elif self.path == "/api/profile":
                 self.send(store)
             elif self.path in ("/", "/profile"):
-                self.send(HTML)
+                title = "Current build" if broken else "Previous build"
+                self.send(HTML.replace("<main>", f"<title>{title}</title><main>"))
             else:
                 self.send_error(404)
 

@@ -30,6 +30,28 @@ when debugging to retain the underlying screenshots, browser traces, and
 step records in the details folder. The demo exits 0 when all acceptance
 checks pass, including detection of the seeded failure.
 
+## VS Code browser tabs
+
+Install the local companion extension once from the checkout.
+
+```text
+python vscode/package_extension.py
+code --install-extension build/testify-tabs-0.1.1.vsix
+```
+
+Choose **Testify: Preview Demo in Browser Tabs** in the Command Palette or
+run `python -m qa_engine.cli preview` in the VS Code terminal to open two interactive
+demo tabs. Enter **demo** in the Account field. Press Ctrl+C to stop both
+servers. For existing environments use **Testify: Open Builds in Browser
+Tabs** in the Command Palette and select environment.json.
+
+A reviewed run launched from the VS Code workspace requests the same two
+tabs. The automated checks use separate headless sessions so manual clicks
+do not interfere with the run. The tabs are interactive views of the builds,
+not a replay of the automated steps. Use isolated test accounts and avoid
+changing the fixtures while a run is in progress. If the companion is missing,
+the checks still run in the background. No external browser window is opened.
+
 ## Historical QA planning
 
 Choose an authorized repository and an already-tested change. Use the full

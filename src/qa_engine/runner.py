@@ -5,6 +5,7 @@ from playwright.sync_api import sync_playwright
 
 from .comparison import compare
 from .report import report
+from .vscode_tabs import open_tabs
 from tempfile import TemporaryDirectory
 from .contracts import write
 from .demo import journey, server
@@ -63,6 +64,8 @@ def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=Non
     try:
         with sync_playwright() as p:
             verify(p, builds, plan)
+            if not synthetic:
+                open_tabs(builds)
             browser = launch(p, chromium)
             manifest.update(state="RUNNING", browser=browser.version)
             write(folder / "manifest.json", manifest)
@@ -88,6 +91,18 @@ def paired(folder, plan, builds, chromium=None, synthetic=False, *, document=Non
         raise
     finally:
         write(folder / "manifest.json", manifest)
+
+
+def preview():
+    from threading import Event
+
+    with server() as base, server(broken=True) as head:
+        open_tabs([base, head], required=True)
+        print("Previous and current builds are open in VS Code. Press Ctrl+C to stop.", flush=True)
+        try:
+            Event().wait()
+        except KeyboardInterrupt:
+            pass
 
 
 def run_reviewed(root, plan, builds, chromium=None, keep_evidence=False):

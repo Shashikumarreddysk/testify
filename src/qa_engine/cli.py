@@ -8,7 +8,7 @@ from playwright.sync_api import Error, sync_playwright
 
 from .contracts import read, write, digest, validate_plan
 from .impact import extract, search, graph_query
-from .runner import demo, run_reviewed, launch
+from .runner import demo, run_reviewed, launch, preview
 from .report import report
 from .evaluation import evaluate
 from pathlib import Path
@@ -136,6 +136,7 @@ def review_input(folder):
 def main():
     parser = argparse.ArgumentParser(prog="qa-intelligence")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("preview", help="Open the interactive demo in two VS Code tabs")
     intake = commands.add_parser("prepare", help="Export a historical QA case")
     intake.add_argument("--repo", type=Path, default=Path.cwd())
     for name in ("base", "head"):
@@ -173,6 +174,8 @@ def main():
             prepare(args)
         elif args.command == "doctor":
             return doctor(args)
+        elif args.command == "preview":
+            preview()
         elif args.command == "demo":
             demo(args.output, args.chromium, args.controls, args.keep_evidence)
             print(args.output / "issues.docx")
