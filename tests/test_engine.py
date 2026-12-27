@@ -10,7 +10,7 @@ from qa_engine.cli import install, run_case
 from qa_engine.comparison import classify, pixels
 from qa_engine.contracts import digest, validate_plan, write
 from qa_engine.demo import journey
-from qa_engine.executor import validate, human_gate
+from qa_engine.executor import validate, human_gate, observe
 from qa_engine.report import report
 from qa_engine.handoff import ask
 from docx import Document
@@ -158,3 +158,44 @@ class HumanHandoff(unittest.TestCase):
         plan["steps"][0]["actions"] = [["fill", "label:Password", "sample"]]
         with self.assertRaisesRegex(ValueError, "human_fields"):
             validate(plan)
+
+
+class EdgeCases(unittest.TestCase):
+    def test_missing_field_cannot_pass_for_expected_null(self):
+        check = {"path": "/post", "field": "body", "value": None}
+        self.assertFalse(observe(SimpleNamespace(status=200, json=lambda: {}), check)["passed"])
+        self.assertTrue(observe(SimpleNamespace(status=200, json=lambda: {"body": None}), check)["passed"])
+        self.assertFalse(observe(SimpleNamespace(status=500), check)["passed"])
+        self.assertFalse(observe(SimpleNamespace(status=200, json=lambda: []), check)["passed"])
+
+    def test_version_specific_actions(self):
+        plan = journey()
+        step = plan["steps"][0]
+        step["expected_base"] = "NOT_APPLICABLE"
+        step["actions_head"] = step.pop("actions")
+        validate(plan)
+        step["expected_base"] = "Dashboard"
+        with self.assertRaisesRegex(ValueError, "Missing actions for base"):
+            validate(plan)
+
+    def test_invalid_precondition_even_for_manual_plan(self):
+        plan = journey()
+        plan["steps"] = [plan["steps"][0]]
+        plan["steps"][0].pop("actions")
+        plan["steps"][0]["human_fields"] = ["Password"]
+        plan["precondition"]["path"] = "//invalid"
+        with self.assertRaisesRegex(ValueError, "Invalid API path"):
+            validate(plan)
+
+    def test_unresolved_does_not_claim_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "current").mkdir()
+            write(root / "manifest.json", {"synthetic": False})
+            write(root / "comparison.json", [{"base_status": "PASS", "head_status": "BLOCKED"}])
+            write(root / "current/run.json", [{"status": "BLOCKED", "reason": "Edit control missing"}])
+            plan = journey()
+            plan["steps"] = plan["steps"][:1]
+            content = [p.text for p in Document(report(root, plan)).paragraphs]
+            self.assertIn("Edit control missing", content)
+            self.assertNotIn("No issues were found in the checks that ran.", content)

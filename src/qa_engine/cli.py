@@ -110,6 +110,8 @@ def run_case(args):
     if approval["environment_sha256"] != digest(root / "environment.json"):
         raise ValueError("Environment changed after review")
     builds = read(root / "environment.json")
+    if not isinstance(builds, list) or len(builds) != 2:
+        raise ValueError("Provide exactly two builds")
     if [env["sha"] for env in builds] != [plan["base_sha"], plan["target_sha"]]:
         raise ValueError("Builds do not match the plan")
     journeys = plan["journeys"]
@@ -121,7 +123,7 @@ def run_case(args):
     journey["gaps"] = plan["gaps"]
     result = run_reviewed(root, journey, builds, args.chromium, args.keep_evidence)
     print(root / "issues.docx")
-    if any("BLOCKED" in (row["base_status"], row["head_status"]) for row in result):
+    if any(row["classification"] in ("UNRESOLVED", "NOT_COMPARABLE") for row in result):
         return 1
     return 3 if any("FAIL" in (row["base_status"], row["head_status"]) for row in result) else 0
 

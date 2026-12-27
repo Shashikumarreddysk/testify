@@ -61,6 +61,27 @@ directly in the browser tab. Keep passwords and codes out of chat and plans.
 A manual login in a preview tab stays in that tab. Testify marks the dependent
 automated steps as blocked and explains what needs manual verification.
 
+## Full-stack pilot with Flaskr
+
+The [Flask tutorial application](https://github.com/pallets/flask/tree/3.1.3/examples/tutorial)
+provides a small blog with real registration, login, post ownership and SQLite.
+Use a separate local Flask checkout and Python environment with Flask 3.1.3
+and Testify installed. From the Testify checkout run
+
+```text
+python examples/flaskr_pilot.py ../testify-flaskr --base 3.1.3 --head HEAD --output flaskr-report
+```
+
+The script runs backend checks for registration, login, logout, post creation,
+validation, ownership, deletion and a missing post. It compares a clean
+control and a candidate using disposable databases. The browser edit journey
+starts with a seeded author session. Open **flaskr-report/issues.docx**.
+Use a fresh output folder each time. Add `--preview` for two fresh interactive
+tabs with normal registration and login. Press Ctrl+C to close the servers.
+
+A local candidate that omits the body from the post update should produce
+one issue on reload. The upstream 3.1.3 release is the clean baseline.
+
 ## Historical QA planning
 
 Choose an authorized repository and an already-tested change. Use the full

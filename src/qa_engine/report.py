@@ -36,18 +36,24 @@ def describe(step, row):
     expected = row["expected"]
     if "read" in row and not row["read"]["passed"]:
         check = row["read"]
+        if not check.get("present", True) and check["status"] == 200:
+            return f"The response did not include the expected {check['field']} field."
         if check["status"] != 200:
             return f"The saved value could not be verified. The request returned HTTP {check['status']}."
         return (f"After reloading, the saved {check['field']} was \u201c{check['value']}\u201d. "
                 f"The expected value was \u201c{step['read']['value']}\u201d.")
     if "api" in row and not row["api"]["passed"]:
         check = row["api"]
+        if not check.get("present", True) and check["status"] == 200:
+            return f"The response did not include the expected {check['field']} field."
         if check["status"] != 200:
             return f"The request returned HTTP {check['status']} instead of a successful response."
         return f"The response showed \u201c{check['value']}\u201d for {check['field']} instead of \u201c{step['api']['value']}\u201d."
     page = row["after"]
     if step.get("route", page["route"]) != page["route"]:
         return f"The page opened at {page['route']} instead of {step['route']}."
+    if row.get("reason", "").startswith("Missing "):
+        return row["reason"] + "."
     if row.get("reason") == "Expected state missing":
         visible = " ".join(page["text"].split())[:180]
         return f"Expected to see \u201c{expected}\u201d. The page showed \u201c{visible}\u201d."
@@ -82,15 +88,21 @@ def report(folder, journey, destination=None):
         if not screenshot.is_relative_to((folder / "current").resolve()):
             raise ValueError("Invalid screenshot path")
         doc.add_picture(str(screenshot), width=Inches(6))
-    if not count and any(item["head_status"] == "PASS" for item in findings):
+    if not count and all(item["head_status"] == "PASS" for item in findings):
         doc.add_paragraph("No issues were found in the checks that ran.")
     if any(item.get("base_status") == "BLOCKED" for item in findings):
         previous = read(folder / "previous/run.json")
     else:
         previous = []
+    notices = set()
     for row in previous + current:
-        if row.get("human_action"):
-            doc.add_paragraph(row["reason"])
+        if row.get("status") == "BLOCKED":
+            reason = row.get("reason", "")
+            if reason and not reason.startswith("Previous action blocked") and reason not in notices:
+                doc.add_paragraph(reason)
+                notices.add(reason)
+    if any(item["head_status"] == "NOT_APPLICABLE" for item in findings):
+        doc.add_paragraph("Steps marked as not applicable were skipped.")
     if any(result.get(side) in ("BLOCKED", "UNKNOWN") for result in findings
            for side in ("base_status", "head_status")):
         doc.add_paragraph("Some checks could not be completed.")

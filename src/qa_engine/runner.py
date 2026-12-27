@@ -21,10 +21,13 @@ def launch(p, chromium):
 
 
 def verify(p, builds, plan):
+    if not isinstance(builds, list) or len(builds) != 2:
+        raise ValueError("Provide exactly two builds")
     identities = []
     for env in builds:
         url = urlsplit(env["url"])
-        if url.scheme not in ("https", "http") or not url.hostname or url.username or url.path or url.query or url.fragment:
+        if (url.scheme not in ("https", "http") or not url.hostname or url.username is not None
+                or url.path or url.query or url.fragment or any(c.isspace() for c in env["url"])):
             raise ValueError("Expected an approved origin without credentials or paths")
         if url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("Remote builds require HTTPS")
@@ -48,7 +51,7 @@ def verify(p, builds, plan):
             client.dispose()
     base, head = identities
     if (not head["store_id"] or not base["store_id"] or base["store_id"] == head["store_id"]
-            or builds[0]["url"] == builds[1]["url"]):
+            or builds[0]["url"].lower() == builds[1]["url"].lower()):
         raise ValueError("Separate stores and origins required")
     for key in ("seed_hash", "flags", "config_hash"):
         if base[key] != head[key]:

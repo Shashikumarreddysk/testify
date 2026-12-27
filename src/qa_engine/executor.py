@@ -11,18 +11,21 @@ from .handoff import ask, manual_message, sensitive_fields
 
 def validate(journey):
     steps = journey["steps"]
+    if not isinstance(steps, list):
+        raise ValueError("Steps must be a list")
     if not 1 <= len(steps) <= 30:
         raise ValueError("Expected 1 to 30 steps")
     navigation = journey.get("navigation")
     if navigation:
         if navigation["after_step"] not in [step["id"] for step in steps]:
             raise ValueError("Unknown navigation entry step")
-        if not re.fullmatch(r"/[a-zA-Z0-9/_-]*", navigation["entry"]):
+        if not re.fullmatch(r"/[a-zA-Z0-9/_-]*", navigation["entry"]) or navigation["entry"].startswith("//"):
             raise ValueError("Invalid navigation entry")
         validate_action(["verify", navigation["target"]])
         for item, landmark in navigation["allowed"].items():
             validate_action(["click", item])
             validate_action(["verify", landmark])
+    validate_check(journey["precondition"])
     ids = set()
     for step in steps:
         key = step["id"]
@@ -32,7 +35,7 @@ def validate(journey):
         if not step["requirement_refs"]:
             raise ValueError("Missing expectation source")
         for side in ("base", "head"):
-            if not step["expected_" + side]:
+            if not isinstance(step["expected_" + side], str) or not step["expected_" + side].strip():
                 raise ValueError("Missing expected result")
         if "human_fields" in step:
             fields = step["human_fields"]
@@ -44,16 +47,26 @@ def validate(journey):
         if "permission" in step and (not isinstance(step["permission"], str)
                                      or not step["permission"].strip() or len(step["permission"]) > 200):
             raise ValueError("Specify the action that needs permission")
-        if not 1 <= len(step["actions"]) <= 5:
-            raise ValueError("Expected 1 to 5 actions per step")
-        for actions in (step["actions"], step.get("actions_base", []), step.get("actions_head", [])):
-            if len(actions) > 5:
-                raise ValueError("Too many actions")
+        for side in ("base", "head"):
+            actions = step.get("actions_" + side, step.get("actions", []))
+            if not isinstance(actions, list) or len(actions) > 5:
+                raise ValueError("Expected a list of at most five actions")
+            if step["expected_" + side] != "NOT_APPLICABLE" and not actions:
+                raise ValueError("Missing actions for " + side)
             for action in actions:
                 validate_action(action)
-        for check in (step.get("api"), step.get("read"), journey["precondition"]):
-            if check and not re.fullmatch(r"/[a-zA-Z0-9/_-]+", check["path"]):
-                raise ValueError("Invalid API path")
+        for key in ("api", "read"):
+            if key in step:
+                validate_check(step[key])
+        if "api" in step and step["api"].get("method") not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            raise ValueError("Unsupported API method")
+
+
+def validate_check(check):
+    if not isinstance(check, dict) or not {"path", "field", "value"} <= check.keys():
+        raise ValueError("Provide a path, field and expected value for each check")
+    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+", check["path"]) or check["path"].startswith("//"):
+        raise ValueError("Invalid API path")
 
 
 def validate_action(action):
@@ -63,6 +76,8 @@ def validate_action(action):
         raise ValueError("Unsupported operation")
     if len(action) != (3 if action[0] in ("fill", "select") else 2):
         raise ValueError("Wrong action arguments")
+    if not all(isinstance(value, str) for value in action):
+        raise ValueError("Action arguments must be text")
     if action[0] == "fill" and re.search(r"password|passcode|otp|verification.code|one.time.code", action[1], re.I):
         raise ValueError("Use human_fields for passwords and verification codes")
     if not re.fullmatch("(button|link|label|testid|heading|checkbox|tab):.+", action[1]):
@@ -85,7 +100,10 @@ def act(page, action):
     kind, spec, *values = action
     target = locator(page, spec)
     if kind == "verify":
-        expect(target).to_be_visible(timeout=2500)
+        try:
+            expect(target).to_be_visible(timeout=2500)
+        except AssertionError as error:
+            raise AssertionError(f"Missing {spec.split(':', 1)[1]}") from error
     elif kind == "select":
         target.select_option(label=values[0])
     else:
@@ -93,9 +111,17 @@ def act(page, action):
 
 
 def observe(response, check):
-    value = response.json().get(check["field"]) if response.status == 200 else None
-    return {"path": check["path"], "status": response.status, "field": check["field"],
-            "value": value, "passed": response.status == 200 and value == check["value"]}
+    data = None
+    if response.status == 200:
+        try:
+            data = response.json()
+        except ValueError:
+            pass
+    field = check["field"]
+    present = isinstance(data, dict) and field in data
+    value = data[field] if present else None
+    return {"path": check["path"], "status": response.status, "field": field,
+            "present": present, "value": value, "passed": present and value == check["value"]}
 
 
 def capture(page, folder, name):
@@ -157,7 +183,9 @@ def execute(browser, folder, env, journey, side, synthetic):
     if synthetic:
         context.tracing.start(screenshots=True, snapshots=True, sources=True)
     try:
-        page.goto(origin + "/")
+        page.goto(origin + "/", timeout=5000)
+        if not page.url.startswith(origin + "/"):
+            raise ValueError("The start page redirected outside the approved origin")
         blocked = False
         deadline = time.monotonic() + 90
         for step in journey["steps"]:
@@ -170,6 +198,10 @@ def execute(browser, folder, env, journey, side, synthetic):
             start = time.monotonic()
             if blocked or start >= deadline:
                 row["reason"] = "Previous action blocked or time budget reached"
+                write(folder / "run.json", records)
+                continue
+            if expected == "NOT_APPLICABLE":
+                row["status"] = expected
                 write(folder / "run.json", records)
                 continue
             reason = dialogs[0] if dialogs else human_gate(step, page, side, synthetic)
@@ -186,29 +218,35 @@ def execute(browser, folder, env, journey, side, synthetic):
             row["before"] = capture(page, folder, key + "-before")
             try:
                 api = step.get("api")
-                actions = step.get("actions_" + side, step["actions"])
+                actions = step.get("actions_" + side, step.get("actions", []))
                 if api:
                     with page.expect_response(lambda r: r.url == origin + api["path"]
                                               and r.request.method == api["method"]) as pending:
                         for action in actions:
                             act(page, action)
+                            if dialogs:
+                                break
                     row["api"] = observe(pending.value, api)
                 else:
                     for action in actions:
                         act(page, action)
-                if expected not in ("UNKNOWN", "NOT_APPLICABLE"):
+                        if dialogs:
+                            break
+                if expected != "UNKNOWN" and not dialogs:
                     expect(page.locator("body")).to_contain_text(expected, timeout=2200)
-                row["status"] = expected if expected in ("UNKNOWN", "NOT_APPLICABLE") else "PASS"
-            except AssertionError:
+                row["status"] = "UNKNOWN" if expected == "UNKNOWN" else "PASS"
+            except AssertionError as error:
                 row["status"] = "FAIL"
-                row["reason"] = "Expected state missing"
+                row["reason"] = str(error) if str(error).startswith("Missing ") else "Expected state missing"
             except TimeoutError:
-                row["reason"] = "Action or response timed out"
+                row["reason"] = f"Timed out during {step['intent']}. Check the control or response."
                 blocked = True
             except Error:
-                row["reason"] = "Browser action failed"
+                row["reason"] = f"Could not complete {step['intent']}. Check for a missing or duplicate control."
                 blocked = True
             fields = [] if synthetic else sensitive_fields(page)
+            if not page.url.startswith(origin + "/"):
+                raise ValueError("The browser left the approved origin")
             if fields or dialogs:
                 row["status"] = "BLOCKED"
                 row["human_action"] = True
@@ -224,7 +262,7 @@ def execute(browser, folder, env, journey, side, synthetic):
             row["errors"] = list(errors)
             row["network"] = list(network)
             row["duration_ms"] = round((time.monotonic() - start) * 1000)
-            if row["status"] != "BLOCKED" and (
+            if row["status"] in ("PASS", "UNKNOWN") and (
                 errors or any(status >= 400 for _, _, status in network)
                 or any(not row[item]["passed"] for item in ("api", "read") if item in row)
                 or step.get("route", row["after"]["route"]) != row["after"]["route"]
