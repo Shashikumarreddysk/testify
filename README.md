@@ -36,7 +36,7 @@ Install the local companion extension once from the checkout.
 
 ```text
 python vscode/package_extension.py
-code --install-extension build/testify-tabs-0.1.1.vsix
+code --install-extension build/testify-tabs-0.1.2.vsix
 ```
 
 Choose **Testify: Preview Demo in Browser Tabs** in the Command Palette or
@@ -51,6 +51,15 @@ do not interfere with the run. The tabs are interactive views of the builds,
 not a replay of the automated steps. Use isolated test accounts and avoid
 changing the fixtures while a run is in progress. If the companion is missing,
 the checks still run in the background. No external browser window is opened.
+
+## When a person needs to act
+
+Testify asks before a step marked for permission. Choose **Allow once** in
+VS Code for that build and step. If permission is denied or unavailable,
+the action stops. When a login or verification field requires you, enter it
+directly in the browser tab. Keep passwords and codes out of chat and plans.
+A manual login in a preview tab stays in that tab. Testify marks the dependent
+automated steps as blocked and explains what needs manual verification.
 
 ## Historical QA planning
 

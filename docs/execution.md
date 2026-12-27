@@ -19,6 +19,15 @@ check and read for a separate backend read. Each check has path, field and
 value. API checks also require method. Use path_label for a short navigation label, issue_title for a plain-language heading and instruction for reproduction details. The runner checks HTTP 200 and the
 selected JSON field. Mark approved_change true only after independent review.
 
+For a step that needs a decision, add a permission string such as
+"submit the test order" to the step. Testify prompts once per build before
+executing those actions. Declining or timing out blocks dependent steps.
+For a login or code entry use human_fields with labels such as
+["Email", "Password"] and omit actions. Testify asks for entry in the
+matching browser tab and stops automated verification for that journey.
+Do not put credentials or codes in the plan. The preview and automation
+have separate sessions.
+
 Write environment.json as an array of two objects in base then head order.
 Each has url (origin only), sha, fixture_id, schema_version, seed_hash,
 config_hash, role, flags and store_id. The GET /version endpoint must return

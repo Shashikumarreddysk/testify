@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error, TimeoutError, expect
 
 from .contracts import write
-
+from .handoff import ask, manual_message, sensitive_fields
 
 
 def validate(journey):
@@ -31,6 +31,19 @@ def validate(journey):
         ids.add(key.casefold())
         if not step["requirement_refs"]:
             raise ValueError("Missing expectation source")
+        for side in ("base", "head"):
+            if not step["expected_" + side]:
+                raise ValueError("Missing expected result")
+        if "human_fields" in step:
+            fields = step["human_fields"]
+            if (not isinstance(fields, list) or not 1 <= len(fields) <= 6
+                    or any(not isinstance(label, str) or not label.strip() or len(label) > 60 for label in fields)
+                    or any(step.get(name) for name in ("actions", "actions_base", "actions_head", "permission"))):
+                raise ValueError("Provide only field labels for a manual step")
+            continue
+        if "permission" in step and (not isinstance(step["permission"], str)
+                                     or not step["permission"].strip() or len(step["permission"]) > 200):
+            raise ValueError("Specify the action that needs permission")
         if not 1 <= len(step["actions"]) <= 5:
             raise ValueError("Expected 1 to 5 actions per step")
         for actions in (step["actions"], step.get("actions_base", []), step.get("actions_head", [])):
@@ -41,9 +54,6 @@ def validate(journey):
         for check in (step.get("api"), step.get("read"), journey["precondition"]):
             if check and not re.fullmatch(r"/[a-zA-Z0-9/_-]+", check["path"]):
                 raise ValueError("Invalid API path")
-        for side in ("base", "head"):
-            if not step["expected_" + side]:
-                raise ValueError("Missing expected result")
 
 
 def validate_action(action):
@@ -53,6 +63,8 @@ def validate_action(action):
         raise ValueError("Unsupported operation")
     if len(action) != (3 if action[0] in ("fill", "select") else 2):
         raise ValueError("Wrong action arguments")
+    if action[0] == "fill" and re.search(r"password|passcode|otp|verification.code|one.time.code", action[1], re.I):
+        raise ValueError("Use human_fields for passwords and verification codes")
     if not re.fullmatch("(button|link|label|testid|heading|checkbox|tab):.+", action[1]):
         raise ValueError("Expected a semantic locator")
 
@@ -97,6 +109,20 @@ def capture(page, folder, name):
                 }))""")}
 
 
+def human_gate(step, page, side, synthetic):
+    fields = step.get("human_fields") or ([] if synthetic else sensitive_fields(page))
+    if fields:
+        message = manual_message(side, fields)
+        ask(message)
+        return message
+    if "permission" in step:
+        build = "Previous" if side == "base" else "Current"
+        message = f"{build} build. Permission required to {step['permission']}."
+        if not ask(message, approval=True):
+            return f"{message} The action was skipped."
+    return None
+
+
 def execute(browser, folder, env, journey, side, synthetic):
     folder.mkdir()
     origin = env["url"]
@@ -115,6 +141,13 @@ def execute(browser, folder, env, journey, side, synthetic):
 
     context.route("**/*", restrict)
     page = context.new_page()
+    dialogs = []
+
+    def handle_dialog(dialog):
+        dialog.dismiss()
+        dialogs.append("A browser confirmation appeared. Review it in the browser tab before continuing.")
+
+    page.on("dialog", handle_dialog)
     page.on("pageerror", lambda error: errors.append("Page error"))
     page.on("console", lambda msg: errors.append("Console error") if msg.type == "error" else None)
     page.on("download", lambda download: download.cancel())
@@ -137,6 +170,16 @@ def execute(browser, folder, env, journey, side, synthetic):
             start = time.monotonic()
             if blocked or start >= deadline:
                 row["reason"] = "Previous action blocked or time budget reached"
+                write(folder / "run.json", records)
+                continue
+            reason = dialogs[0] if dialogs else human_gate(step, page, side, synthetic)
+            if dialogs:
+                ask(reason)
+            if reason:
+                row["reason"] = reason
+                row["human_action"] = True
+                blocked = True
+                write(folder / "run.json", records)
                 continue
             errors.clear()
             network.clear()
@@ -165,6 +208,15 @@ def execute(browser, folder, env, journey, side, synthetic):
             except Error:
                 row["reason"] = "Browser action failed"
                 blocked = True
+            fields = [] if synthetic else sensitive_fields(page)
+            if fields or dialogs:
+                row["status"] = "BLOCKED"
+                row["human_action"] = True
+                row["reason"] = dialogs[0] if dialogs else manual_message(side, fields)
+                ask(row["reason"])
+                blocked = True
+                write(folder / "run.json", records)
+                continue
             if "read" in step and row["status"] != "BLOCKED":
                 check = step["read"]
                 row["read"] = observe(context.request.get(origin + check["path"], timeout=2500, max_redirects=0), check)

@@ -3,7 +3,7 @@
   "displayName": "Testify Browser Tabs",
   "description": "Open the two Testify builds in VS Code's integrated browser.",
   "publisher": "testify-local",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
     "vscode": "^1.110.0"
   },

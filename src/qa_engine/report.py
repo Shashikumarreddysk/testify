@@ -82,9 +82,17 @@ def report(folder, journey, destination=None):
         if not screenshot.is_relative_to((folder / "current").resolve()):
             raise ValueError("Invalid screenshot path")
         doc.add_picture(str(screenshot), width=Inches(6))
-    if not count:
+    if not count and any(item["head_status"] == "PASS" for item in findings):
         doc.add_paragraph("No issues were found in the checks that ran.")
-    if any(result["head_status"] in ("BLOCKED", "UNKNOWN") for result in findings):
+    if any(item.get("base_status") == "BLOCKED" for item in findings):
+        previous = read(folder / "previous/run.json")
+    else:
+        previous = []
+    for row in previous + current:
+        if row.get("human_action"):
+            doc.add_paragraph(row["reason"])
+    if any(result.get(side) in ("BLOCKED", "UNKNOWN") for result in findings
+           for side in ("base_status", "head_status")):
         doc.add_paragraph("Some checks could not be completed.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as tmp:

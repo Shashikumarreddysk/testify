@@ -10,8 +10,9 @@ from qa_engine.cli import install, run_case
 from qa_engine.comparison import classify, pixels
 from qa_engine.contracts import digest, validate_plan, write
 from qa_engine.demo import journey
-from qa_engine.executor import validate
+from qa_engine.executor import validate, human_gate
 from qa_engine.report import report
+from qa_engine.handoff import ask
 from docx import Document
 
 
@@ -125,3 +126,35 @@ class IssueDocument(unittest.TestCase):
             findings[-1]["head_status"] = "PASS"
             write(root / "comparison.json", findings)
             self.assertEqual(len(Document(report(root, plan)).inline_shapes), 0)
+
+
+class HumanHandoff(unittest.TestCase):
+    def test_manual_login_only_requests_labels(self):
+        plan = journey()
+        step = plan["steps"][0]
+        del step["actions"]
+        step["human_fields"] = ["Email", "Password"]
+        validate(plan)
+        with patch("qa_engine.executor.ask") as prompt:
+            message = human_gate(step, None, "head", False)
+        prompt.assert_called_once_with(message)
+        self.assertIn("Current build", message)
+        self.assertIn("Email, Password", message)
+        self.assertIn("browser tab", message)
+
+    def test_permission_requires_explicit_approval(self):
+        step = {"permission": "submit the form"}
+        with patch("qa_engine.executor.ask", return_value=False):
+            self.assertIn("skipped", human_gate(step, None, "head", True))
+        with patch("qa_engine.executor.ask", return_value=True):
+            self.assertIsNone(human_gate(step, None, "head", True))
+
+    def test_noninteractive_run_cannot_approve(self):
+        with patch("qa_engine.handoff.in_vscode", return_value=False), patch("sys.stdin.isatty", return_value=False):
+            self.assertFalse(ask("Allow action", approval=True))
+
+    def test_no_automated_password_input(self):
+        plan = journey()
+        plan["steps"][0]["actions"] = [["fill", "label:Password", "sample"]]
+        with self.assertRaisesRegex(ValueError, "human_fields"):
+            validate(plan)

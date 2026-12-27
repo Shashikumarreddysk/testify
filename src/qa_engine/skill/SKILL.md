@@ -22,6 +22,13 @@ the user explores. For reviewed runs use the normal run command.
    validate-plan --run CASE. Preserve uncertainty and source references.
 4. Wait for human approval of the exact plan and isolated environment before
    qa-intelligence run --run CASE. Preserve failed actions and gaps.
+When a person must act, pause and name the build, screen, field labels and
+next action. Ask them to enter credentials or codes directly in the browser
+tab and confirm completion without sharing values. Ask for explicit approval
+before a gated action. Never infer permission from silence. Browser preview
+logins do not carry over to Playwright. If a check is blocked, explain the
+manual follow-up instead of claiming success or a defect.
+
 5. Give the user issues.docx. Include only failed checks with a short path,
    reproduction details and the relevant screenshot. Use --keep-evidence
    only when detailed troubleshooting is requested.

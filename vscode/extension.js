@@ -26,6 +26,25 @@ async function openBuilds(builds, automatic) {
     }
 }
 
+async function handleRequest(payload) {
+    if (Array.isArray(payload)) {
+        await openBuilds(payload, true);
+        return "opened";
+    }
+    if (!vscode.workspace.isTrusted || typeof payload.message !== "string"
+        || payload.message.length > 600) {
+        throw new Error("Invalid Testify request.");
+    }
+    if (payload.kind === "notice") {
+        void vscode.window.showInformationMessage(payload.message);
+        return "shown";
+    }
+    if (payload.kind !== "approve") throw new Error("Unknown Testify request.");
+    const answer = await vscode.window.showWarningMessage(
+        "Testify needs your permission", {modal: true, detail: payload.message}, "Allow once");
+    return answer === "Allow once" ? "approved" : "declined";
+}
+
 async function read(uri) {
     return JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8"));
 }
@@ -59,7 +78,7 @@ function activate(context) {
         try {
             const stat = await vscode.workspace.fs.stat(uri);
             if (stat.size > 4096 || Date.now() - stat.mtime > 10000 || stat.type !== vscode.FileType.File) return;
-            await openBuilds(await read(uri), true);
+            message = await handleRequest(await read(uri));
         } catch (error) {
             message = error.message;
         }
